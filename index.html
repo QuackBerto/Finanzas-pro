@@ -1,1182 +1,190 @@
 <!DOCTYPE html>
-<html lang="es" class="dark">
+<html lang="es">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Finanzas Pro">
-  <meta name="theme-color" content="#050814">
-  <title>Finanzas Pro — Aurora UI</title>
+  <meta name="theme-color" content="#090D14">
+  <title>Finanzas Pro 2.0</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          colors: { canvas: '#050814', panel: '#0e1629' }
-        }
-      }
-    };
-  </script>
-  <style>
-    :root { --ease-ios: cubic-bezier(0.22, 1, 0.36, 1); }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
-      -webkit-font-smoothing: antialiased;
-      -webkit-tap-highlight-color: transparent;
-      overscroll-behavior-y: none;
-    }
-
-    /* Fondo animado estilo Aurora */
-    .aurora-bg {
-      position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
-    }
-    .orb {
-      position: absolute; border-radius: 9999px; filter: blur(95px); opacity: 0.24;
-      animation: floatOrb 20s ease-in-out infinite alternate;
-    }
-    .orb-1 { width: 340px; height: 340px; background: #0284c7; top: -80px; left: -90px; }
-    .orb-2 { width: 300px; height: 300px; background: #7c3aed; bottom: 10%; right: -80px; animation-delay: -6s; }
-    .orb-3 { width: 260px; height: 260px; background: #10b981; top: 42%; left: 30%; opacity: 0.14; animation-delay: -12s; }
-    html:not(.dark) .orb { opacity: 0.12; }
-
-    @keyframes floatOrb {
-      0% { transform: translate(0, 0) scale(1); }
-      50% { transform: translate(35px, -25px) scale(1.1); }
-      100% { transform: translate(-25px, 30px) scale(0.95); }
-    }
-
-    /* Tarjetas Glassmorphism 2.0 */
-    .glass {
-      background: rgba(15, 23, 42, 0.68);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-      border-radius: 1.35rem;
-      transition: transform 0.22s var(--ease-ios), border-color 0.22s ease, box-shadow 0.22s ease;
-    }
-    html:not(.dark) .glass {
-      background: rgba(255, 255, 255, 0.85);
-      border: 1px solid rgba(15, 23, 42, 0.08);
-      box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.08);
-    }
-
-    /* Animaciones de entrada */
-    .view-enter { animation: fadeSlideUp 0.34s var(--ease-ios) forwards; }
-    @keyframes fadeSlideUp {
-      from { opacity: 0; transform: translateY(12px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    .sheet-enter { animation: sheetUp 0.32s var(--ease-ios) forwards; }
-    @keyframes sheetUp {
-      from { opacity: 0; transform: translateY(40px) scale(0.98); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
-    }
-
-    .tap { transition: transform 0.14s var(--ease-ios), background-color 0.15s ease; }
-    .tap:active { transform: scale(0.95); }
-
-    .ios-input {
-      border-radius: 0.9rem;
-      font-size: 16px !important; /* Evita zoom automático en Safari iOS */
-      transition: all 0.2s ease;
-    }
-    .ios-input:focus { outline: none; box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.5); }
-
-    .safe-bottom { padding-bottom: calc(env(safe-area-inset-bottom) + 0.45rem); }
-    .grad-blue { background: linear-gradient(135deg, #0284c7, #1d4ed8); }
-    .grad-purple { background: linear-gradient(135deg, #7c3aed, #4c1d95); }
-    .grad-emerald { background: linear-gradient(135deg, #059669, #065f46); }
-    .grad-slate { background: linear-gradient(135deg, #334155, #0f172a); }
-    .grad-rose { background: linear-gradient(135deg, #e11d48, #9f1239); }
-
-    .hero-glow {
-      background: linear-gradient(135deg, rgba(14, 165, 233, 0.18) 0%, rgba(15, 23, 42, 0.82) 55%, rgba(16, 185, 129, 0.14) 100%);
-    }
-    html:not(.dark) .hero-glow {
-      background: linear-gradient(135deg, rgba(14, 165, 233, 0.12) 0%, rgba(255, 255, 255, 0.95) 60%, rgba(16, 185, 129, 0.1) 100%);
-    }
-
-    /* Toast flotante */
-    #toastBox {
-      transition: transform 0.35s var(--ease-ios), opacity 0.3s ease;
-    }
-    .no-scrollbar::-webkit-scrollbar { display: none; }
-    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-    @media print { aside, nav, header, button, .aurora-bg { display: none !important; } body { background: #fff !important; color: #000 !important; } }
-  </style>
+  <link rel="stylesheet" href="css/theme.css">
 </head>
-<body class="bg-slate-100 dark:bg-canvas text-slate-900 dark:text-slate-100 min-h-screen overflow-x-hidden">
+<body class="min-h-screen overflow-x-hidden">
 
-  <!-- FONDO AURORA ANIMADO -->
-  <div class="aurora-bg">
-    <div class="orb orb-1"></div>
-    <div class="orb orb-2"></div>
-    <div class="orb orb-3"></div>
-  </div>
-
-  <!-- NOTIFICACIÓN TOAST FLOTANTE -->
-  <div id="toastBox" class="fixed top-4 left-1/2 -translate-x-1/2 -translate-y-24 opacity-0 z-[70] pointer-events-none">
-    <div id="toastInner" class="px-4 py-2.5 rounded-2xl bg-slate-900/95 border border-white/15 shadow-2xl text-white text-xs font-bold flex items-center space-x-2 backdrop-blur-xl">
-      <i id="toastIcon" class="fa-solid fa-circle-check text-emerald-400"></i>
-      <span id="toastMsg">Guardado</span>
+  <!-- TOAST -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 -translate-y-24 opacity-0 z-[80] transition-all duration-300 pointer-events-none">
+    <div class="px-4 py-2.5 rounded-xl bg-[#151E2B] border border-[#263244] shadow-2xl text-xs font-bold flex items-center gap-2">
+      <i id="toastIcon" class="fa-solid fa-circle-check text-pos"></i>
+      <span id="toastText">Listo</span>
     </div>
   </div>
 
-  <!-- BLOQUEO PIN -->
-  <div id="pinOverlay" class="fixed inset-0 z-[60] bg-canvas/95 backdrop-blur-2xl hidden flex-col items-center justify-center p-6">
-    <div class="glass p-7 w-full max-w-xs text-center space-y-4 sheet-enter">
-      <div class="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-tr from-sky-500 to-indigo-600 text-white flex items-center justify-center text-2xl shadow-lg shadow-sky-500/30">
-        <i class="fa-solid fa-lock"></i>
+  <!-- PANTALLA DE BLOQUEO (PIN 6 DÍGITOS) -->
+  <div id="lockScreen" class="fixed inset-0 z-[70] bg-[#090D14]/98 backdrop-blur-xl hidden flex-col items-center justify-center p-6">
+    <div class="fp-card p-7 w-full max-w-xs text-center space-y-5 sheet-in">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-[#9B8AFB]/15 border border-[#9B8AFB]/30 text-vio flex items-center justify-center text-2xl">
+        <i class="fa-solid fa-shield-halved"></i>
       </div>
       <div>
-        <h2 class="text-lg font-extrabold">Finanzas Pro</h2>
-        <p class="text-xs text-slate-400">Ingresa tu PIN de seguridad</p>
+        <h2 class="text-lg font-extrabold">Finanzas Pro 2.0</h2>
+        <p class="text-xs text-muted mt-1">Ingresa tu PIN de 6 dígitos para desbloquear</p>
       </div>
-      <input type="password" inputmode="numeric" maxlength="4" id="pinInputUnlock" placeholder="••••" class="ios-input w-full text-center tracking-[0.65em] font-black py-3 bg-slate-900/90 border border-slate-700 text-white">
-      <button onclick="desbloquearPin()" class="tap w-full bg-gradient-to-r from-sky-500 to-indigo-500 text-white font-bold py-3 rounded-xl text-sm shadow-lg shadow-sky-500/25">Desbloquear</button>
+      <input type="password" inputmode="numeric" maxlength="6" id="pinUnlockInput" onkeydown="if(event.key==='Enter')unlockWithPin()" placeholder="••••••" class="fp-input w-full text-center tracking-[0.5em] font-black py-3">
+      <p id="pinError" class="text-xs text-neg hidden"></p>
+      <button onclick="unlockWithPin()" class="tap w-full py-3 rounded-xl bg-vio text-[#090D14] font-extrabold text-sm">Desbloquear</button>
     </div>
   </div>
 
   <div class="flex min-h-screen">
-    <!-- SIDEBAR PC -->
-    <aside class="hidden lg:flex flex-col w-64 border-r border-slate-200/70 dark:border-white/10 bg-white/80 dark:bg-[#070c1a]/80 backdrop-blur-2xl p-4 fixed inset-y-0 left-0 z-30">
-      <div class="flex items-center space-x-3 px-2 mb-5">
-        <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-sky-500 via-indigo-500 to-emerald-400 flex items-center justify-center text-white shadow-lg shadow-sky-500/25">
-          <i class="fa-solid fa-vault text-base"></i>
+    <!-- BARRA LATERAL FIJA (PC - 9 SECCIONES) -->
+    <aside class="hidden lg:flex flex-col w-64 fp-sidebar p-4 fixed inset-y-0 left-0 z-30">
+      <div class="flex items-center gap-3 px-2 mb-6">
+        <div class="w-10 h-10 rounded-xl bg-[#9B8AFB]/15 border border-[#9B8AFB]/30 text-vio flex items-center justify-center">
+          <i class="fa-solid fa-vault text-lg"></i>
         </div>
         <div>
-          <h1 class="font-black text-sm tracking-tight">Finanzas Pro</h1>
-          <span class="text-[10px] text-sky-400 font-bold uppercase tracking-wider">Aurora Suite</span>
+          <h1 class="font-extrabold text-sm leading-tight">Finanzas Pro</h1>
+          <span class="text-[10px] text-vio font-bold uppercase tracking-wider">Versión 2.0</span>
         </div>
       </div>
 
-      <!-- Espacio Personal vs Negocio -->
-      <div class="bg-slate-200/70 dark:bg-slate-900/80 p-1 rounded-xl grid grid-cols-2 gap-1 mb-5 text-xs">
-        <button onclick="cambiarEspacio('personal')" id="d-ws-personal" class="tap py-1.5 rounded-lg font-bold bg-sky-500 text-slate-950">Personal</button>
-        <button onclick="cambiarEspacio('negocio')" id="d-ws-negocio" class="tap py-1.5 rounded-lg font-medium text-slate-400">Negocio</button>
-      </div>
+      <nav id="deskNav" class="space-y-1 flex-1 text-sm overflow-y-auto no-scrollbar"></nav>
 
-      <nav class="space-y-1 flex-1 text-sm">
-        <button onclick="irSec('dashboard')" data-nav="dashboard" class="nav-item tap w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl font-bold bg-sky-500/15 text-sky-400"><i class="fa-solid fa-house w-5 text-center"></i><span>Inicio</span></button>
-        <button onclick="irSec('movimientos')" data-nav="movimientos" class="nav-item tap w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl font-medium text-slate-400 hover:bg-white/5"><i class="fa-solid fa-receipt w-5 text-center"></i><span>Gastos y Quincena</span></button>
-        <button onclick="irSec('ahorro')" data-nav="ahorro" class="nav-item tap w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl font-medium text-slate-400 hover:bg-white/5"><i class="fa-solid fa-piggy-bank w-5 text-center"></i><span>Ahorro y Metas</span></button>
-        <button onclick="irSec('cuentas')" data-nav="cuentas" class="nav-item tap w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl font-medium text-slate-400 hover:bg-white/5"><i class="fa-solid fa-credit-card w-5 text-center"></i><span>Cuentas y Deudas</span></button>
-        <button onclick="irSec('herramientas')" data-nav="herramientas" class="nav-item tap w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl font-medium text-slate-400 hover:bg-white/5"><i class="fa-solid fa-toolbox w-5 text-center"></i><span>Herramientas Pro</span></button>
-        <button onclick="irSec('ia_stats')" data-nav="ia_stats" class="nav-item tap w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl font-medium text-slate-400 hover:bg-white/5"><i class="fa-solid fa-wand-magic-sparkles w-5 text-center"></i><span>IA y Estadísticas</span></button>
-      </nav>
-
-      <div class="pt-3 border-t border-white/10 space-y-2">
-        <a id="deskExcel" href="#" target="_blank" class="hidden tap w-full flex items-center justify-center space-x-2 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 py-2.5 rounded-xl text-xs font-bold">
-          <i class="fa-solid fa-file-excel"></i><span>Abrir Excel</span>
+      <div class="pt-3 border-t border-[#263244] space-y-2">
+        <a id="deskSheetLink" href="#" target="_blank" class="hidden tap w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-[#20C997]/15 text-pos border border-[#20C997]/30 text-xs font-bold">
+          <i class="fa-solid fa-file-excel"></i><span>Abrir Google Sheets</span>
         </a>
-        <button onclick="abrirModalMov('gasto')" class="tap w-full bg-gradient-to-r from-sky-500 to-indigo-500 text-white font-bold py-3 rounded-xl text-xs shadow-lg shadow-sky-500/25">
+        <button onclick="openMovModal('gasto')" class="tap w-full py-2.5 rounded-xl bg-vio text-[#090D14] font-extrabold text-xs">
           <i class="fa-solid fa-plus mr-1"></i>Nuevo Movimiento
         </button>
       </div>
     </aside>
 
-    <!-- CONTENIDO PRINCIPAL -->
+    <!-- ÁREA PRINCIPAL -->
     <div class="flex-1 lg:ml-64 flex flex-col min-w-0 pb-28 lg:pb-12">
-      <header class="sticky top-0 z-20 bg-white/75 dark:bg-canvas/75 backdrop-blur-2xl border-b border-slate-200/70 dark:border-white/10 px-4 py-3">
-        <div class="max-w-5xl mx-auto flex justify-between items-center gap-2">
-          <div class="flex items-center space-x-2.5">
-            <div class="lg:hidden w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-500 via-indigo-500 to-emerald-400 flex items-center justify-center text-white text-sm shadow-md shadow-sky-500/20">
-              <i class="fa-solid fa-vault"></i>
-            </div>
-            <div>
-              <div class="flex items-center space-x-2">
-                <h2 id="headerTitle" class="text-sm sm:text-base font-black tracking-tight">Inicio</h2>
-                <span id="badgeWs" class="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-400 font-bold uppercase">Personal</span>
-              </div>
-              <div class="flex items-center space-x-1.5 mt-0.5">
-                <span id="syncDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                <span id="syncStatus" class="text-[11px] text-slate-400 font-medium">Sincronizado</span>
-              </div>
+      <header class="sticky top-0 z-20 fp-header px-4 py-3">
+        <div class="max-w-6xl mx-auto flex justify-between items-center gap-2">
+          <div>
+            <h2 id="pageTitle" class="text-base font-extrabold tracking-tight">Inicio</h2>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span id="syncDot" class="w-2 h-2 rounded-full bg-pos"></span>
+              <span id="syncText" class="text-[11px] text-muted">Conectado</span>
             </div>
           </div>
-
-          <div class="flex items-center space-x-1.5">
-            <button onclick="alternarEspacio()" class="lg:hidden tap text-[11px] px-2.5 py-1.5 rounded-xl bg-slate-200/80 dark:bg-white/10 font-bold">
-              <i class="fa-solid fa-briefcase text-sky-400 mr-1"></i><span id="mobWsTxt">Negocio</span>
-            </button>
-            <button onclick="toggleAlertas()" class="tap relative w-9 h-9 rounded-xl bg-slate-200/80 dark:bg-white/10 flex items-center justify-center text-xs">
-              <i class="fa-solid fa-bell text-amber-400"></i>
-              <span id="badgeAlertas" class="hidden absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">0</span>
-            </button>
-            <a id="mobExcel" href="#" target="_blank" class="hidden lg:hidden tap w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center justify-center text-xs">
+          <div class="flex items-center gap-2">
+            <a id="mobSheetLink" href="#" target="_blank" class="hidden lg:hidden tap w-9 h-9 rounded-xl bg-[#20C997]/15 text-pos border border-[#20C997]/30 flex items-center justify-center text-xs">
               <i class="fa-solid fa-file-excel"></i>
             </a>
-            <button onclick="toggleTema()" class="tap w-9 h-9 rounded-xl bg-slate-200/80 dark:bg-white/10 flex items-center justify-center text-xs">
-              <i class="fa-solid fa-circle-half-stroke"></i>
+            <button onclick="navigate('quack')" class="tap px-3 py-1.5 rounded-xl bg-[#9B8AFB]/15 text-vio border border-[#9B8AFB]/30 text-xs font-bold flex items-center gap-1.5">
+              <i class="fa-solid fa-wand-magic-sparkles"></i><span class="hidden sm:inline">Quack AI</span>
+            </button>
+            <button onclick="lockNow()" id="btnQuickLock" class="hidden tap w-9 h-9 rounded-xl bg-[#151E2B] border border-[#263244] text-muted hover:text-white flex items-center justify-center text-xs" title="Bloquear">
+              <i class="fa-solid fa-lock"></i>
             </button>
           </div>
         </div>
       </header>
 
-      <!-- PANEL ALERTAS -->
-      <div id="panelAlertas" class="hidden max-w-5xl w-full mx-auto px-4 pt-3 view-enter">
-        <div class="glass p-4 border-l-4 border-l-amber-400 space-y-2 text-xs">
-          <div class="flex justify-between font-bold text-amber-400">
-            <span><i class="fa-solid fa-bell mr-1"></i>Alertas y Recordatorios</span>
-            <button onclick="toggleAlertas()" class="px-2">✕</button>
-          </div>
-          <div id="listaAlertas" class="space-y-1.5"></div>
-        </div>
-      </div>
-
-      <main class="max-w-5xl w-full mx-auto px-4 pt-4 space-y-5">
-
-        <!-- ==================== 1. DASHBOARD ==================== -->
-        <section id="sec-dashboard" class="space-y-4 view-enter">
-
-          <!-- Barra de Captura Instantánea por Voz o Texto -->
-          <div class="glass p-2 pl-3.5 flex items-center gap-2 border border-sky-500/30 focus-within:border-sky-400 transition">
-            <div class="w-7 h-7 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
-              <i class="fa-solid fa-bolt text-xs"></i>
-            </div>
-            <input type="text" id="inputRapidoTexto" onkeydown="if(event.key==='Enter')procesarTextoRapido()" placeholder='Escribe rápido: "180 tacos", "350 gasolina", "recibí 500"...' class="ios-input flex-1 bg-transparent text-xs py-1.5 px-1">
-            <button onclick="procesarTextoRapido()" class="tap bg-gradient-to-r from-sky-500 to-indigo-500 text-white font-bold px-3.5 py-2 rounded-xl text-xs shrink-0 shadow-md shadow-sky-500/20">
-              Anotar
-            </button>
-          </div>
-
-          <!-- HERO KPI + PATRIMONIO -->
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div class="md:col-span-2 glass hero-glow p-5 sm:p-6 flex flex-col justify-between relative overflow-hidden">
-              <div class="flex justify-between items-start gap-2">
-                <div>
-                  <span class="text-[11px] font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
-                    <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>Disponible Real para Gastar
-                  </span>
-                  <h3 id="kpiLibreReal" class="text-4xl sm:text-5xl font-black tracking-tight mt-1.5">$0</h3>
-                  <p id="kpiLibreDia" class="text-xs text-slate-400 mt-1 font-medium">$0 libres por día</p>
-                </div>
-                <div class="text-right">
-                  <button onclick="editarIngresoBase()" id="dashIngreso" class="tap text-xs font-extrabold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-xl block">Base: $8,000 ✎</button>
-                  <button onclick="editarDiaPago()" id="dashDiaPago" class="text-[11px] text-slate-400 mt-1 hover:text-sky-400">Pago: Día 15</button>
-                </div>
-              </div>
-
-              <!-- Selector Frecuencia + Botones Rápidos -->
-              <div class="mt-5 pt-4 border-t border-white/10 space-y-3">
-                <div class="grid grid-cols-3 gap-2 text-xs">
-                  <button onclick="abrirModalMov('gasto')" class="tap py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/20 text-rose-400 font-bold flex items-center justify-center gap-1.5">
-                    <i class="fa-solid fa-minus"></i><span>Gasto</span>
-                  </button>
-                  <button onclick="abrirModalMov('ingreso')" class="tap py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/20 text-emerald-400 font-bold flex items-center justify-center gap-1.5">
-                    <i class="fa-solid fa-plus"></i><span>Ingreso</span>
-                  </button>
-                  <button onclick="abrirModalMov('transferencia')" class="tap py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/20 text-sky-400 font-bold flex items-center justify-center gap-1.5">
-                    <i class="fa-solid fa-right-left"></i><span>Transferir</span>
-                  </button>
-                </div>
-
-                <div class="flex items-center justify-between text-[11px]">
-                  <span class="text-slate-400 font-medium">Frecuencia:</span>
-                  <div class="inline-flex bg-slate-200/80 dark:bg-slate-900/90 p-0.5 rounded-xl">
-                    <button onclick="cambiarFrecuencia('semanal')" id="freq-semanal" class="tap px-2.5 py-1 rounded-lg font-bold">Semanal</button>
-                    <button onclick="cambiarFrecuencia('quincenal')" id="freq-quincenal" class="tap px-2.5 py-1 rounded-lg font-bold">Quincenal</button>
-                    <button onclick="cambiarFrecuencia('mensual')" id="freq-mensual" class="tap px-2.5 py-1 rounded-lg font-bold">Mensual</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Tarjeta Patrimonio Neto -->
-            <div class="glass p-5 flex flex-col justify-between text-xs space-y-3">
-              <div>
-                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Patrimonio Neto</span>
-                <p id="kpiPatrimonio" class="text-3xl font-black text-emerald-400 mt-1">$0</p>
-                <p class="text-[11px] text-slate-400">Activos menos deudas</p>
-              </div>
-              <div class="space-y-2 pt-3 border-t border-white/10">
-                <div class="flex justify-between"><span class="text-slate-400"><i class="fa-solid fa-wallet text-sky-400 mr-1.5"></i>En Cuentas</span><strong id="kpiCuentas">$0</strong></div>
-                <div class="flex justify-between"><span class="text-slate-400"><i class="fa-solid fa-piggy-bank text-purple-400 mr-1.5"></i>Reservado</span><strong id="kpiReservado" class="text-purple-400">$0</strong></div>
-                <div class="flex justify-between"><span class="text-slate-400"><i class="fa-solid fa-scale-unbalanced text-rose-400 mr-1.5"></i>Deudas</span><strong id="kpiDeudas" class="text-rose-400">$0</strong></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 4 KPIs Periodo -->
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div class="glass p-4">
-              <span class="text-[10px] uppercase text-slate-400 font-bold">Ingresos Periodo</span>
-              <p id="kpiIng" class="text-xl font-black text-emerald-400 mt-1">$0</p>
-            </div>
-            <div class="glass p-4">
-              <span class="text-[10px] uppercase text-slate-400 font-bold">Gastos que llevo</span>
-              <p id="kpiGas" class="text-xl font-black text-rose-400 mt-1">$0</p>
-            </div>
-            <div class="glass p-4">
-              <span class="text-[10px] uppercase text-slate-400 font-bold">Compromisos</span>
-              <p id="kpiComp" class="text-xl font-black text-amber-400 mt-1">$0</p>
-            </div>
-            <div class="glass p-4">
-              <span class="text-[10px] uppercase text-slate-400 font-bold">Avance Metas</span>
-              <p id="kpiMetasPct" class="text-xl font-black text-sky-400 mt-1">0%</p>
-            </div>
-          </div>
-
-          <!-- Calendario Financiero + Semáforo de Presupuestos -->
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div class="glass p-4 space-y-3 text-xs">
-              <div class="flex justify-between items-center">
-                <h3 class="font-extrabold uppercase tracking-wider text-sky-400"><i class="fa-regular fa-calendar mr-1.5"></i>Calendario Financiero</h3>
-                <button onclick="agregarRecordatorio()" class="tap text-sky-400 font-bold bg-sky-500/10 px-2.5 py-1 rounded-lg">+ Aviso</button>
-              </div>
-              <div id="listaCalendario" class="divide-y divide-slate-200/60 dark:divide-white/10 max-h-56 overflow-y-auto"></div>
-            </div>
-
-            <div class="glass p-4 space-y-3 text-xs">
-              <div class="flex justify-between items-center">
-                <h3 class="font-extrabold uppercase tracking-wider text-amber-400"><i class="fa-solid fa-gauge-high mr-1.5"></i>Presupuestos</h3>
-                <button onclick="agregarPresupuesto()" class="tap text-amber-400 font-bold bg-amber-500/10 px-2.5 py-1 rounded-lg">+ Límite</button>
-              </div>
-              <div id="dashPresupuestos" class="space-y-3 max-h-56 overflow-y-auto"></div>
-            </div>
-          </div>
-        </section>
-
-        <!-- ==================== 2. GASTOS Y QUINCENA ==================== -->
-        <section id="sec-movimientos" class="space-y-4 hidden view-enter">
-          <div class="glass p-4 flex flex-wrap justify-between items-center gap-3 border-l-4 border-l-emerald-400">
-            <div>
-              <h3 class="text-sm font-extrabold">Quincena Actual y Escáner</h3>
-              <p class="text-xs text-slate-400">Cobra nómina, escanea un ticket o cierra tu periodo.</p>
-            </div>
-            <div class="flex flex-wrap gap-2 text-xs">
-              <button onclick="cobrarNomina()" class="tap bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-3 py-2 rounded-xl font-bold">+ Nómina</button>
-              <label class="tap bg-purple-500/15 text-purple-300 border border-purple-500/30 px-3 py-2 rounded-xl font-bold cursor-pointer">
-                <i class="fa-solid fa-camera mr-1"></i>Ticket
-                <input type="file" accept="image/*" capture="environment" onchange="subirTicket(event)" class="hidden">
-              </label>
-              <button onclick="cerrarPeriodo()" class="tap bg-sky-500 text-slate-950 px-3 py-2 rounded-xl font-bold">Cerrar Periodo</button>
-            </div>
-          </div>
-
-          <div class="glass p-4 space-y-3">
-            <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
-              <input type="text" id="fTxt" oninput="renderMovs()" placeholder="Buscar descripción, etiqueta o monto..." class="ios-input sm:col-span-2 px-3.5 py-2.5 bg-slate-100 dark:bg-slate-900/80 border border-slate-300 dark:border-white/10">
-              <select id="fTipo" onchange="renderMovs()" class="ios-input px-3 py-2.5 bg-slate-100 dark:bg-slate-900/80 border border-slate-300 dark:border-white/10">
-                <option value="todos">Todos los tipos</option><option value="gasto">Gastos</option><option value="ingreso">Ingresos</option><option value="transferencia">Transferencias</option><option value="reembolso">Reembolsos</option>
-              </select>
-              <select id="fCuenta" onchange="renderMovs()" class="ios-input px-3 py-2.5 bg-slate-100 dark:bg-slate-900/80 border border-slate-300 dark:border-white/10"></select>
-            </div>
-            <div id="listaMovs" class="divide-y divide-slate-200/60 dark:divide-white/10 max-h-[480px] overflow-y-auto text-xs"></div>
-          </div>
-
-          <div class="glass p-4 space-y-2 text-xs">
-            <h3 class="font-extrabold uppercase text-slate-400">Historial de Cierres</h3>
-            <div id="listaCierres" class="divide-y divide-slate-200/60 dark:divide-white/10"></div>
-          </div>
-        </section>
-
-        <!-- ==================== 3. AHORRO, METAS Y RETOS ==================== -->
-        <section id="sec-ahorro" class="space-y-5 hidden view-enter">
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div class="glass p-5 bg-gradient-to-br from-emerald-500/20 via-slate-900/80 to-sky-500/10 border-emerald-500/30">
-              <span class="text-[11px] font-bold uppercase text-emerald-400">Total Reservado Protegido</span>
-              <h3 id="ahorroHero" class="text-4xl font-black text-white mt-1">$0</h3>
-              <p class="text-xs text-slate-300 mt-1">Metas + Apartados + Fondo de Emergencia</p>
-            </div>
-            <div class="glass p-5 border-l-4 border-l-amber-400 space-y-2.5 text-xs">
-              <div class="flex justify-between items-center">
-                <span class="font-bold uppercase text-amber-400"><i class="fa-solid fa-shield-halved mr-1"></i>Fondo de Emergencia</span>
-                <button onclick="moverFondoEmergencia()" class="tap bg-sky-500/15 text-sky-400 px-2.5 py-1 rounded-lg font-bold">+/- Mover</button>
-              </div>
-              <div class="flex justify-between items-baseline">
-                <span id="feSaldo" class="text-2xl font-black">$0</span>
-                <span id="feMeses" class="font-bold text-amber-400">0.0 meses</span>
-              </div>
-              <div class="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden">
-                <div id="feBarra" class="bg-gradient-to-r from-amber-400 to-orange-500 h-2.5 rounded-full transition-all duration-500" style="width:0%"></div>
-              </div>
-              <p id="feRec" class="text-[11px] text-slate-400"></p>
-            </div>
-          </div>
-
-          <!-- Metas -->
-          <div class="space-y-3">
-            <div class="flex justify-between items-center">
-              <h3 class="text-sm font-extrabold uppercase"><i class="fa-solid fa-bullseye text-sky-400 mr-1.5"></i>Metas de Ahorro</h3>
-              <button onclick="abrirModalMeta()" class="tap bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-bold px-3.5 py-2 rounded-xl text-xs shadow-md">+ Nueva Meta</button>
-            </div>
-            <div id="gridMetas" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
-          </div>
-
-          <!-- Apartados -->
-          <div class="space-y-3">
-            <div class="flex justify-between items-center">
-              <h3 class="text-sm font-extrabold uppercase"><i class="fa-solid fa-boxes-stacked text-purple-400 mr-1.5"></i>Apartados / Sobres</h3>
-              <button onclick="crearApartado()" class="tap bg-purple-500/20 text-purple-300 border border-purple-500/30 font-bold px-3 py-1.5 rounded-xl text-xs">+ Apartado</button>
-            </div>
-            <div id="gridApartados" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
-          </div>
-
-          <!-- Retos de Ahorro -->
-          <div class="space-y-3">
-            <div class="flex justify-between items-center">
-              <h3 class="text-sm font-extrabold uppercase"><i class="fa-solid fa-trophy text-amber-400 mr-1.5"></i>Retos de Ahorro</h3>
-              <button onclick="crearReto()" class="tap bg-amber-500 text-slate-950 font-bold px-3 py-1.5 rounded-xl text-xs">+ Nuevo Reto</button>
-            </div>
-            <div id="gridRetos" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
-          </div>
-        </section>
-
-        <!-- ==================== 4. CUENTAS Y DEUDAS ==================== -->
-        <section id="sec-cuentas" class="space-y-5 hidden view-enter">
-          <div class="space-y-3">
-            <div class="flex justify-between items-center">
-              <h3 class="text-sm font-extrabold uppercase">Cuentas, Tarjetas y Efectivo</h3>
-              <button onclick="crearCuenta()" class="tap bg-sky-500 text-slate-950 font-bold px-3.5 py-1.5 rounded-xl text-xs">+ Cuenta</button>
-            </div>
-            <div id="gridCuentas" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
-          </div>
-
-          <div class="glass p-4 space-y-3">
-            <div class="flex flex-wrap justify-between items-center gap-2">
-              <h3 class="text-sm font-extrabold uppercase text-rose-400">Deudas y Estrategia de Pago</h3>
-              <div class="flex gap-2 text-xs">
-                <select id="estDeuda" onchange="renderCuentas()" class="ios-input px-2.5 py-1.5 bg-slate-900 border border-white/10">
-                  <option value="nieve">Bola de Nieve (Menor saldo)</option>
-                  <option value="avalancha">Avalancha (Mayor tasa)</option>
-                </select>
-                <button onclick="crearDeuda()" class="tap bg-rose-500 text-white font-bold px-3 py-1.5 rounded-xl">+ Deuda</button>
-              </div>
-            </div>
-            <div id="listaDeudas" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
-          </div>
-
-          <div class="glass p-4 space-y-3 text-xs">
-            <div class="flex justify-between items-center">
-              <div><h3 class="text-sm font-extrabold uppercase text-amber-400">Pagos Recurrentes y Suscripciones</h3><p id="recAnual" class="text-slate-400"></p></div>
-              <button onclick="crearRecurrente()" class="tap bg-amber-500 text-slate-950 font-bold px-3 py-1.5 rounded-xl">+ Recurrente</button>
-            </div>
-            <div id="listaRecurrentes" class="divide-y divide-slate-200/60 dark:divide-white/10"></div>
-          </div>
-        </section>
-
-        <!-- ==================== 5. HERRAMIENTAS PRO ==================== -->
-        <section id="sec-herramientas" class="space-y-4 hidden view-enter">
-          <div class="flex overflow-x-auto no-scrollbar gap-2 pb-1 text-xs">
-            <button onclick="irSubTool('compartidos')" id="st-compartidos" class="tap px-3.5 py-2 rounded-xl font-bold bg-sky-500 text-slate-950 shrink-0">Compartidos</button>
-            <button onclick="irSubTool('compras')" id="st-compras" class="tap px-3.5 py-2 rounded-xl font-bold bg-slate-200 dark:bg-white/10 text-slate-400 shrink-0">Compras Futuras</button>
-            <button onclick="irSubTool('precios')" id="st-precios" class="tap px-3.5 py-2 rounded-xl font-bold bg-slate-200 dark:bg-white/10 text-slate-400 shrink-0">Historial Precios</button>
-            <button onclick="irSubTool('viajes')" id="st-viajes" class="tap px-3.5 py-2 rounded-xl font-bold bg-slate-200 dark:bg-white/10 text-slate-400 shrink-0">Vacaciones</button>
-            <button onclick="irSubTool('simulador')" id="st-simulador" class="tap px-3.5 py-2 rounded-xl font-bold bg-slate-200 dark:bg-white/10 text-slate-400 shrink-0">Simulador</button>
-          </div>
-
-          <div id="tool-compartidos" class="glass p-4 space-y-3 text-xs">
-            <div class="flex justify-between items-center">
-              <div><h3 class="font-extrabold text-sm">Gastos Compartidos</h3><p class="text-slate-400">Divide cuentas y marca quién ya te pagó.</p></div>
-              <button onclick="crearCompartido()" class="tap bg-sky-500 text-slate-950 font-bold px-3 py-1.5 rounded-xl">+ Dividir</button>
-            </div>
-            <div id="listaCompartidos" class="divide-y divide-white/10"></div>
-          </div>
-
-          <div id="tool-compras" class="glass p-4 space-y-3 text-xs hidden">
-            <div class="flex justify-between items-center">
-              <div><h3 class="font-extrabold text-sm">Control de Compras Futuras</h3><p class="text-slate-400">Necesidad vs. gusto y precio estimado vs. real.</p></div>
-              <button onclick="crearCompraFutura()" class="tap bg-emerald-500 text-slate-950 font-bold px-3 py-1.5 rounded-xl">+ Deseo</button>
-            </div>
-            <div id="listaCompras" class="divide-y divide-white/10"></div>
-          </div>
-
-          <div id="tool-precios" class="glass p-4 space-y-3 text-xs hidden">
-            <div class="flex justify-between items-center">
-              <div><h3 class="font-extrabold text-sm">Historial de Precios</h3><p class="text-slate-400">Detecta si subió lo que compras seguido.</p></div>
-              <button onclick="crearPrecio()" class="tap bg-amber-500 text-slate-950 font-bold px-3 py-1.5 rounded-xl">+ Precio</button>
-            </div>
-            <div id="listaPrecios" class="divide-y divide-white/10"></div>
-          </div>
-
-          <div id="tool-viajes" class="glass p-4 space-y-3 text-xs hidden">
-            <div class="flex justify-between items-center">
-              <div><h3 class="font-extrabold text-sm">Vacaciones y Eventos</h3><p class="text-slate-400">Presupuesto aislado por viaje o evento.</p></div>
-              <button onclick="crearViaje()" class="tap bg-purple-500 text-white font-bold px-3 py-1.5 rounded-xl">+ Evento</button>
-            </div>
-            <div id="listaViajes" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
-          </div>
-
-          <div id="tool-simulador" class="glass p-4 space-y-3 text-xs hidden">
-            <h3 class="font-extrabold text-sm text-sky-400">Simulador de Escenarios</h3>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <input type="number" id="simMonto" placeholder="Monto ($)" oninput="correrSimulador()" class="ios-input px-3 py-2.5 bg-slate-100 dark:bg-slate-900/90 border border-white/10 font-bold">
-              <input type="number" id="simMeses" value="3" min="1" placeholder="Plazo (meses)" oninput="correrSimulador()" class="ios-input px-3 py-2.5 bg-slate-100 dark:bg-slate-900/90 border border-white/10">
-              <select id="simEscenario" onchange="correrSimulador()" class="ios-input px-3 py-2.5 bg-slate-100 dark:bg-slate-900/90 border border-white/10">
-                <option value="compra">Compra Grande</option>
-                <option value="sueldo">Cambio de Sueldo</option>
-                <option value="emergencia">Gasto Inesperado</option>
-              </select>
-            </div>
-            <div id="simOutput" class="p-3.5 rounded-xl bg-slate-900/80 border border-white/10 text-slate-200">Ingresa un monto para evaluar el impacto.</div>
-          </div>
-        </section>
-
-        <!-- ==================== 6. IA, ESTADÍSTICAS Y CONFIG ==================== -->
-        <section id="sec-ia_stats" class="space-y-5 hidden view-enter">
-          <div class="glass p-4 space-y-3 border border-sky-500/30">
-            <div class="flex justify-between items-center">
-              <h3 class="text-sm font-extrabold text-sky-400"><i class="fa-solid fa-wand-magic-sparkles mr-1.5"></i>Asistente Financiero IA</h3>
-              <span class="text-[10px] text-slate-400">Lee tus saldos reales</span>
-            </div>
-            <div id="chatLog" class="space-y-2 max-h-56 overflow-y-auto text-xs bg-slate-950/60 p-3 rounded-xl border border-white/10">
-              <p class="text-slate-400">Pregúntame: <em>"¿En qué gasto más?"</em> o <em>"¿Me alcanza para comprar algo de $3,000?"</em>.</p>
-            </div>
-            <div class="flex gap-2">
-              <input type="text" id="chatInput" onkeydown="if(event.key==='Enter')enviarPreguntaIA()" placeholder="Escribe tu consulta..." class="ios-input flex-1 px-3.5 py-2.5 bg-slate-100 dark:bg-slate-900 border border-white/10 text-xs">
-              <button onclick="enviarPreguntaIA()" class="tap bg-gradient-to-r from-sky-500 to-indigo-500 text-white font-bold px-4 rounded-xl text-xs">Enviar</button>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div class="glass p-4"><h3 class="text-xs font-extrabold uppercase mb-2">Gastos por Categoría</h3><div class="h-56"><canvas id="chartCat"></canvas></div></div>
-            <div class="glass p-4"><h3 class="text-xs font-extrabold uppercase mb-2">Proyección 3, 6 y 12 Meses (Estimación)</h3><div class="h-56"><canvas id="chartProy"></canvas></div></div>
-          </div>
-
-          <div class="glass p-4 space-y-3 text-xs">
-            <h3 class="text-sm font-extrabold uppercase">Excel, Respaldos y Seguridad</h3>
-            <div class="flex flex-wrap gap-2">
-              <button onclick="guardarDB(true)" class="tap bg-emerald-500 text-slate-950 font-bold px-3.5 py-2 rounded-xl"><i class="fa-solid fa-cloud-arrow-up mr-1"></i>Sync Excel</button>
-              <button onclick="exportarCSV()" class="tap bg-slate-800 text-white font-bold px-3.5 py-2 rounded-xl border border-white/10">CSV</button>
-              <button onclick="exportarJSON()" class="tap bg-slate-800 text-white font-bold px-3.5 py-2 rounded-xl border border-white/10">Respaldo JSON</button>
-              <label class="tap bg-slate-800 text-sky-400 font-bold px-3.5 py-2 rounded-xl border border-white/10 cursor-pointer">
-                Importar JSON <input type="file" accept=".json" onchange="importarJSON(event)" class="hidden">
-              </label>
-              <button onclick="window.print()" class="tap bg-slate-800 text-amber-400 font-bold px-3.5 py-2 rounded-xl border border-white/10">PDF</button>
-              <button onclick="configurarPin()" class="tap bg-sky-500/20 text-sky-400 font-bold px-3.5 py-2 rounded-xl border border-sky-500/30">PIN</button>
-              <button onclick="cambiarMoneda()" class="tap bg-slate-800 text-slate-200 font-bold px-3.5 py-2 rounded-xl border border-white/10">Moneda (<span id="lblMoneda">$</span>)</button>
-            </div>
-          </div>
-        </section>
-
-      </main>
+      <!-- CONTENEDOR DINÁMICO DE LAS 9 VISTAS -->
+      <main id="viewRoot" class="max-w-6xl w-full mx-auto px-4 pt-5 space-y-5"></main>
     </div>
   </div>
 
-  <!-- BARRA INFERIOR iOS CON BOTÓN FLOTANTE CENTRAL (+) -->
-  <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/90 dark:bg-[#070c1a]/90 backdrop-blur-2xl border-t border-slate-200/70 dark:border-white/10 safe-bottom pt-1.5 px-2">
-    <div class="grid grid-cols-5 items-center text-center relative">
-      <button onclick="irSec('dashboard')" data-mob="dashboard" class="mob-nav tap text-sky-400 flex flex-col items-center py-1"><i class="fa-solid fa-house text-base"></i><span class="text-[10px] font-bold mt-0.5">Inicio</span></button>
-      <button onclick="irSec('movimientos')" data-mob="movimientos" class="mob-nav tap text-slate-500 flex flex-col items-center py-1"><i class="fa-solid fa-receipt text-base"></i><span class="text-[10px] mt-0.5">Gastos</span></button>
-
-      <!-- Botón Central Rápido (+) -->
+  <!-- NAVEGACIÓN INFERIOR MÓVIL + BOTÓN RÁPIDO (+) -->
+  <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-30 fp-bottom-nav pt-1.5 px-2">
+    <div class="grid grid-cols-5 items-center text-center">
+      <button onclick="navigate('inicio')" data-mob="inicio" class="mob-btn tap text-vio flex flex-col items-center py-1"><i class="fa-solid fa-house text-base"></i><span class="text-[10px] font-bold mt-0.5">Inicio</span></button>
+      <button onclick="navigate('movimientos')" data-mob="movimientos" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-receipt text-base"></i><span class="text-[10px] mt-0.5">Movs</span></button>
       <div class="flex justify-center -mt-7">
-        <button onclick="abrirModalMov('gasto')" class="tap w-14 h-14 rounded-2xl bg-gradient-to-tr from-sky-500 via-indigo-500 to-emerald-400 text-white shadow-xl shadow-sky-500/35 flex items-center justify-center text-xl border-4 border-slate-100 dark:border-canvas">
+        <button onclick="openMovModal('gasto')" class="tap w-14 h-14 rounded-2xl bg-vio text-[#090D14] shadow-xl flex items-center justify-center text-xl border-4 border-[#090D14]">
           <i class="fa-solid fa-plus"></i>
         </button>
       </div>
-
-      <button onclick="irSec('ahorro')" data-mob="ahorro" class="mob-nav tap text-slate-500 flex flex-col items-center py-1"><i class="fa-solid fa-piggy-bank text-base"></i><span class="text-[10px] mt-0.5">Ahorro</span></button>
-      <button onclick="abrirMasMenu()" data-mob="mas" class="mob-nav tap text-slate-500 flex flex-col items-center py-1"><i class="fa-solid fa-grid-2 text-base"></i><span class="text-[10px] mt-0.5">Más</span></button>
+      <button onclick="navigate('ahorro')" data-mob="ahorro" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-piggy-bank text-base"></i><span class="text-[10px] mt-0.5">Ahorro</span></button>
+      <button onclick="openMoreDrawer()" data-mob="mas" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-bars text-base"></i><span class="text-[10px] mt-0.5">Menú</span></button>
     </div>
   </nav>
 
-  <!-- MENÚ DESPLEGABLE "MÁS" PARA MÓVIL (Cuentas, Herramientas, IA/Stats) -->
-  <div id="modalMas" onclick="if(event.target===this)cerrarModal('modalMas')" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm hidden items-end justify-center">
-    <div class="bg-white dark:bg-panel w-full rounded-t-3xl p-5 safe-bottom space-y-3 border-t border-white/10 sheet-enter">
-      <div class="w-10 h-1 bg-slate-600/50 rounded-full mx-auto mb-2"></div>
-      <h3 class="font-extrabold text-sm text-center">Módulos Avanzados</h3>
+  <!-- MENÚ MÓVIL PARA EL RESTO DE LAS 9 SECCIONES -->
+  <div id="moreDrawer" onclick="if(event.target===this)closeModal('moreDrawer')" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm hidden items-end justify-center">
+    <div class="bg-[#101722] border-t border-[#263244] w-full rounded-t-3xl p-5 pb-8 space-y-4 sheet-in">
+      <div class="w-10 h-1 bg-[#263244] rounded-full mx-auto"></div>
       <div class="grid grid-cols-3 gap-2.5 text-xs">
-        <button onclick="cerrarModal('modalMas');irSec('cuentas')" class="tap glass p-4 flex flex-col items-center gap-2"><i class="fa-solid fa-credit-card text-xl text-sky-400"></i><span class="font-bold">Cuentas</span></button>
-        <button onclick="cerrarModal('modalMas');irSec('herramientas')" class="tap glass p-4 flex flex-col items-center gap-2"><i class="fa-solid fa-toolbox text-xl text-purple-400"></i><span class="font-bold">Tools Pro</span></button>
-        <button onclick="cerrarModal('modalMas');irSec('ia_stats')" class="tap glass p-4 flex flex-col items-center gap-2"><i class="fa-solid fa-wand-magic-sparkles text-xl text-emerald-400"></i><span class="font-bold">IA / Stats</span></button>
+        <button onclick="closeModal('moreDrawer');navigate('analisis')" class="tap fp-card p-3.5 flex flex-col items-center gap-2"><i class="fa-solid fa-chart-line text-lg text-pos"></i><span class="font-bold">Análisis</span></button>
+        <button onclick="closeModal('moreDrawer');navigate('cuentas')" class="tap fp-card p-3.5 flex flex-col items-center gap-2"><i class="fa-solid fa-credit-card text-lg text-vio"></i><span class="font-bold">Cuentas</span></button>
+        <button onclick="closeModal('moreDrawer');navigate('calendario')" class="tap fp-card p-3.5 flex flex-col items-center gap-2"><i class="fa-regular fa-calendar text-lg text-sky-400"></i><span class="font-bold">Calendario</span></button>
+        <button onclick="closeModal('moreDrawer');navigate('herramientas')" class="tap fp-card p-3.5 flex flex-col items-center gap-2"><i class="fa-solid fa-toolbox text-lg text-amber-400"></i><span class="font-bold">Herramientas</span></button>
+        <button onclick="closeModal('moreDrawer');navigate('quack')" class="tap fp-card p-3.5 flex flex-col items-center gap-2"><i class="fa-solid fa-wand-magic-sparkles text-lg text-vio"></i><span class="font-bold">Quack AI</span></button>
+        <button onclick="closeModal('moreDrawer');navigate('config')" class="tap fp-card p-3.5 flex flex-col items-center gap-2"><i class="fa-solid fa-gear text-lg text-muted"></i><span class="font-bold">Ajustes</span></button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL ULTRARRÁPIDO DE NUEVO MOVIMIENTO (BOTTOM SHEET iOS) -->
-  <div id="modalMov" onclick="if(event.target===this)cerrarModal('modalMov')" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-md hidden items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-white dark:bg-panel w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 safe-bottom space-y-4 border border-white/10 max-h-[92vh] overflow-y-auto sheet-enter">
-      <div class="w-10 h-1 bg-slate-600/50 rounded-full mx-auto sm:hidden"></div>
+  <!-- MODAL DE MOVIMIENTO (6 TIPOS + MONTO RÁPIDO + CATEGORÍAS VISUALES) -->
+  <div id="movModal" onclick="if(event.target===this)closeModal('movModal')" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-md hidden items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-[#101722] border border-[#263244] w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 pb-8 sm:pb-5 space-y-4 max-h-[92vh] overflow-y-auto sheet-in">
       <div class="flex justify-between items-center">
-        <h3 class="font-black text-base">Registro Rápido</h3>
-        <button onclick="cerrarModal('modalMov')" class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-slate-400">✕</button>
+        <h3 class="font-extrabold text-base">Registrar Movimiento</h3>
+        <button onclick="closeModal('movModal')" class="w-8 h-8 rounded-full bg-[#151E2B] text-muted">✕</button>
       </div>
 
-      <!-- Selector de Tipo -->
-      <div class="grid grid-cols-4 gap-1 bg-slate-200 dark:bg-slate-900/90 p-1 rounded-2xl text-[11px]">
-        <button type="button" onclick="setTipoMov('gasto')" id="mt-gasto" class="tap py-2 rounded-xl font-bold bg-rose-500 text-white">Gasto</button>
-        <button type="button" onclick="setTipoMov('ingreso')" id="mt-ingreso" class="tap py-2 rounded-xl font-bold text-slate-400">Ingreso</button>
-        <button type="button" onclick="setTipoMov('transferencia')" id="mt-transferencia" class="tap py-2 rounded-xl font-bold text-slate-400">Transfer</button>
-        <button type="button" onclick="setTipoMov('reembolso')" id="mt-reembolso" class="tap py-2 rounded-xl font-bold text-slate-400">Reembolso</button>
+      <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+        <button type="button" onclick="setMovType('gasto')" id="mt-gasto" class="tap py-2 rounded-xl font-bold">Gasto</button>
+        <button type="button" onclick="setMovType('ingreso')" id="mt-ingreso" class="tap py-2 rounded-xl font-bold">Ingreso</button>
+        <button type="button" onclick="setMovType('transferencia')" id="mt-transferencia" class="tap py-2 rounded-xl font-bold">Transferir</button>
+        <button type="button" onclick="setMovType('reembolso')" id="mt-reembolso" class="tap py-2 rounded-xl font-bold">Reembolso</button>
+        <button type="button" onclick="setMovType('pago_deuda')" id="mt-pago_deuda" class="tap py-2 rounded-xl font-bold">Pago Deuda</button>
+        <button type="button" onclick="setMovType('ahorro')" id="mt-ahorro" class="tap py-2 rounded-xl font-bold">Ahorro</button>
       </div>
-      <input type="hidden" id="movTipo" value="gasto">
+      <input type="hidden" id="mType" value="gasto">
 
-      <!-- Campo de Monto Grande + Botones de Suma Rápida -->
-      <div class="bg-slate-100 dark:bg-slate-900/90 rounded-2xl p-3 border border-white/10 space-y-2.5">
+      <div class="fp-card p-3 space-y-2">
         <div class="flex items-center justify-center">
-          <span class="text-2xl font-black text-slate-400 mr-1">$</span>
-          <input type="number" inputmode="decimal" id="movMonto" placeholder="0" class="w-full text-center text-4xl font-black bg-transparent focus:outline-none">
+          <span class="text-2xl font-black text-muted mr-1">$</span>
+          <input type="number" inputmode="decimal" id="mAmount" placeholder="0" class="w-full text-center text-4xl font-black bg-transparent focus:outline-none">
         </div>
         <div class="flex justify-center flex-wrap gap-1.5 text-[11px]">
-          <button type="button" onclick="sumarMonto(50)" class="tap px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 font-bold">+$50</button>
-          <button type="button" onclick="sumarMonto(100)" class="tap px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 font-bold">+$100</button>
-          <button type="button" onclick="sumarMonto(200)" class="tap px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 font-bold">+$200</button>
-          <button type="button" onclick="sumarMonto(500)" class="tap px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 font-bold">+$500</button>
-          <button type="button" onclick="document.getElementById('movMonto').value=''" class="tap px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-400 font-bold">Borrar</button>
+          <button type="button" onclick="addQuickAmt(50)" class="tap px-2.5 py-1 rounded-lg bg-[#101722] border border-[#263244] font-bold">+$50</button>
+          <button type="button" onclick="addQuickAmt(100)" class="tap px-2.5 py-1 rounded-lg bg-[#101722] border border-[#263244] font-bold">+$100</button>
+          <button type="button" onclick="addQuickAmt(200)" class="tap px-2.5 py-1 rounded-lg bg-[#101722] border border-[#263244] font-bold">+$200</button>
+          <button type="button" onclick="addQuickAmt(500)" class="tap px-2.5 py-1 rounded-lg bg-[#101722] border border-[#263244] font-bold">+$500</button>
+          <button type="button" onclick="document.getElementById('mAmount').value=''" class="tap px-2.5 py-1 rounded-lg bg-[#F16B75]/15 text-neg font-bold">Limpiar</button>
         </div>
       </div>
 
-      <!-- Descripción -->
-      <input type="text" id="movDesc" placeholder="¿En qué fue? (Ej. Tacos, Gasolina, Nómina...)" class="ios-input w-full px-3.5 py-2.5 bg-slate-100 dark:bg-slate-900/90 border border-white/10">
-
-      <!-- Categorías Visuales con Íconos -->
-      <div id="boxCats" class="space-y-1.5">
-        <span class="text-[11px] font-bold text-slate-400 uppercase">Categoría</span>
-        <div id="gridCatChips" class="grid grid-cols-5 gap-1.5 text-[10px]"></div>
-        <input type="hidden" id="movCat" value="Comida">
+      <input type="text" id="mDesc" placeholder="Descripción (Ej. Despensa, Gasolina, Nómina...)" class="fp-input w-full px-3.5 py-2.5">
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <input type="date" id="mDate" class="fp-input px-3 py-2">
+        <input type="text" id="mTag" placeholder="#Etiqueta (opcional)" class="fp-input px-3 py-2">
       </div>
 
-      <!-- Cuentas por Tarjetas Táctiles -->
+      <div id="mCatWrap" class="space-y-1.5">
+        <span class="text-[11px] font-bold uppercase text-muted">Categoría</span>
+        <div id="mCatGrid" class="grid grid-cols-4 gap-1.5 text-[10px]"></div>
+        <input type="hidden" id="mCat" value="Comida">
+      </div>
+
       <div class="space-y-1.5">
-        <span class="text-[11px] font-bold text-slate-400 uppercase">Cuenta</span>
-        <div id="gridCtaChips" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
-        <input type="hidden" id="movCuenta">
+        <span class="text-[11px] font-bold uppercase text-muted">Cuenta</span>
+        <div id="mAcctRow" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+        <input type="hidden" id="mAcct">
       </div>
 
-      <div id="boxDest" class="hidden space-y-1.5">
-        <span class="text-[11px] font-bold text-sky-400 uppercase">Cuenta Destino</span>
-        <select id="movDest" class="ios-input w-full px-3 py-2.5 bg-slate-100 dark:bg-slate-900 border border-white/10 text-xs"></select>
+      <div id="mDestWrap" class="hidden space-y-1">
+        <span class="text-[11px] font-bold uppercase text-vio">Cuenta Destino</span>
+        <select id="mDest" class="fp-input w-full px-3 py-2.5 text-xs"></select>
       </div>
 
-      <input type="text" id="movEtiqueta" placeholder="#Etiqueta opcional (Ej. salida, trabajo)" class="ios-input w-full px-3.5 py-2 bg-slate-100 dark:bg-slate-900/90 border border-white/10 text-xs">
-
-      <button onclick="guardarMov()" class="tap w-full bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-500 text-white font-black py-3.5 rounded-2xl text-sm shadow-xl shadow-sky-500/25">
-        Guardar Movimiento
-      </button>
+      <button onclick="saveMovement()" class="tap w-full py-3.5 rounded-xl bg-vio text-[#090D14] font-black text-sm">Guardar Movimiento</button>
     </div>
   </div>
 
-  <!-- MODAL META -->
-  <div id="modalMeta" onclick="if(event.target===this)cerrarModal('modalMeta')" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-md hidden items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-white dark:bg-panel w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 safe-bottom space-y-3 border border-white/10 sheet-enter">
-      <div class="flex justify-between items-center"><h3 class="font-extrabold">Nueva Meta de Ahorro</h3><button onclick="cerrarModal('modalMeta')">✕</button></div>
-      <input type="text" id="mNombre" placeholder="Nombre (Ej. Enganche de Carro)" class="ios-input w-full px-3.5 py-2.5 bg-slate-100 dark:bg-slate-900 border border-white/10">
-      <div class="grid grid-cols-2 gap-2">
-        <input type="number" id="mObj" placeholder="Objetivo ($)" class="ios-input px-3 py-2.5 bg-slate-100 dark:bg-slate-900 border border-white/10 font-bold">
-        <input type="number" id="mAho" placeholder="Ahorrado ($)" value="0" class="ios-input px-3 py-2.5 bg-slate-100 dark:bg-slate-900 border border-white/10">
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <input type="number" id="mAporte" placeholder="Aporte por periodo" value="1600" class="ios-input px-3 py-2.5 bg-slate-100 dark:bg-slate-900 border border-white/10">
-        <select id="mPrio" class="ios-input px-2.5 py-2.5 bg-slate-100 dark:bg-slate-900 border border-white/10 text-xs"><option>Alta</option><option selected>Media</option><option>Baja</option></select>
-      </div>
-      <button onclick="guardarMeta()" class="tap w-full bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-black py-3 rounded-2xl text-sm">Crear Meta</button>
-    </div>
-  </div>
-
-  <script>
-    // PEGA AQUÍ TU URL /exec DE GOOGLE APPS SCRIPT
-    const GITHUB_API_URL = "";
-
-    const CATS = [
-      { n: 'Comida', i: 'fa-utensils', c: 'text-orange-400' },
-      { n: 'Transporte / Gasolina', l: 'Transporte', i: 'fa-gas-pump', c: 'text-sky-400' },
-      { n: 'Servicios', i: 'fa-bolt', c: 'text-amber-400' },
-      { n: 'Compras', i: 'fa-bag-shopping', c: 'text-pink-400' },
-      { n: 'Entretenimiento', l: 'Ocio', i: 'fa-gamepad', c: 'text-purple-400' },
-      { n: 'Salud', i: 'fa-heart-pulse', c: 'text-rose-400' },
-      { n: 'Nómina / Sueldo', l: 'Nómina', i: 'fa-money-bill-wave', c: 'text-emerald-400' },
-      { n: 'Ingreso Extra', l: 'Extra', i: 'fa-coins', c: 'text-teal-400' },
-      { n: 'Deuda', i: 'fa-credit-card', c: 'text-red-400' },
-      { n: 'Otros', i: 'fa-shapes', c: 'text-slate-400' }
-    ];
-
-    const nuevoEspacio = (neg) => ({
-      config: { frecuencia: 'quincenal', ingresoBase: neg ? 0 : 8000, diaPago: 15, metaAhorroPct: 20 },
-      cuentas: neg ? [{ id: 1, nombre: 'Caja Negocio', tipo: 'efectivo', saldo: 0, color: 'grad-emerald' }] : [
-        { id: 1, nombre: 'Nómina / Débito', tipo: 'debito', saldo: 5200, color: 'grad-blue' },
-        { id: 2, nombre: 'Mercado Pago / Nu', tipo: 'ahorro', saldo: 6400, color: 'grad-purple' },
-        { id: 3, nombre: 'Efectivo', tipo: 'efectivo', saldo: 850, color: 'grad-emerald' }
-      ],
-      movimientos: neg ? [] : [
-        { id: 1, fecha: new Date().toISOString().slice(0,10), tipo: 'ingreso', categoria: 'Nómina / Sueldo', descripcion: 'Pago Quincena', cuentaId: 1, cuentaNombre: 'Nómina / Débito', metodo: 'Transferencia', etiqueta: 'nómina', monto: 8000 },
-        { id: 2, fecha: new Date().toISOString().slice(0,10), tipo: 'gasto', categoria: 'Comida', descripcion: 'Despensa', cuentaId: 1, cuentaNombre: 'Nómina / Débito', metodo: 'Débito', etiqueta: 'casa', monto: 950 }
-      ],
-      presupuestos: neg ? [] : [{ id: 1, categoria: 'Comida', limite: 1800 }, { id: 2, categoria: 'Transporte / Gasolina', limite: 700 }],
-      metas: neg ? [] : [{ id: 1, nombre: 'Enganche de Carro', objetivo: 60000, ahorrado: 6400, aportePeriodo: 1600, prioridad: 'Alta' }],
-      apartados: neg ? [] : [{ id: 1, nombre: 'Gasolina y Mantenimiento', saldo: 600, metaMensual: 1200 }, { id: 2, nombre: 'Servicios', saldo: 800, metaMensual: 1400 }],
-      retos: neg ? [] : [{ id: 1, nombre: 'Reto 12 Quincenas ($500)', pasos: 12, montoPaso: 500, completados: [1, 2] }],
-      fondoEmergencia: { saldo: 2000, mesesMeta: 3 },
-      deudas: neg ? [] : [{ id: 1, acreedor: 'Mercado Libre', original: 3000, saldoPendiente: 2500, tasaInteres: 18, pagoMinimo: 500, fechaLimite: 'Día 15' }],
-      recurrentes: neg ? [] : [{ id: 1, nombre: 'Internet / Celular', monto: 600, frecuencia: 'mensual', proximaFecha: 'Día 20', activo: true }],
-      recordatorios: neg ? [] : [{ id: 1, fecha: 'Día 30', texto: 'Revisar cierre de quincena' }],
-      compartidos: [],
-      comprasFuturas: neg ? [] : [{ id: 1, nombre: 'Casco nuevo', precioEstimado: 2200, tipo: 'Necesidad', prioridad: 'Alta', comprado: false, precioReal: 0 }],
-      precios: [],
-      viajes: [],
-      cierres: []
-    });
-
-    const DB_INIT = { pin: '', moneda: '$', workspaceActivo: 'personal', workspaces: { personal: nuevoEspacio(false), negocio: nuevoEspacio(true) } };
-    let db = JSON.parse(localStorage.getItem('FINANZAS_FULL_V7')) || JSON.parse(JSON.stringify(DB_INIT));
-    let syncTimer = null, toastTimer = null, chartCat = null, chartProy = null;
-
-    const ws = () => db.workspaces[db.workspaceActivo];
-    const fmt = (n) => (db.moneda || '$') + Math.round(Number(n) || 0).toLocaleString('es-MX');
-    const diasP = (f) => f === 'semanal' ? 7 : (f === 'mensual' ? 30 : 15);
-    const facM = (f) => f === 'semanal' ? 4 : (f === 'mensual' ? 1 : 2);
-
-    function showToast(msg, icon = 'fa-circle-check text-emerald-400') {
-      const box = document.getElementById('toastBox');
-      document.getElementById('toastMsg').innerText = msg;
-      document.getElementById('toastIcon').className = 'fa-solid ' + icon;
-      box.classList.remove('-translate-y-24', 'opacity-0');
-      box.classList.add('translate-y-0', 'opacity-100');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        box.classList.add('-translate-y-24', 'opacity-0');
-        box.classList.remove('translate-y-0', 'opacity-100');
-      }, 2400);
-    }
-
-    // ==================== SYNC EXCEL ====================
-    function guardarDB(inmediato) {
-      localStorage.setItem('FINANZAS_FULL_V7', JSON.stringify(db));
-      const dot = document.getElementById('syncDot'), st = document.getElementById('syncStatus');
-      dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse'; st.innerText = 'Guardando...';
-      clearTimeout(syncTimer);
-      syncTimer = setTimeout(() => {
-        const str = JSON.stringify(db);
-        if (typeof google !== 'undefined' && google.script && google.script.run) {
-          google.script.run.withSuccessHandler(onSyncOk).withFailureHandler(() => { st.innerText = 'Local'; }).guardarEnExcel(str);
-        } else if (GITHUB_API_URL) {
-          fetch(GITHUB_API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'save', payload: str }) })
-            .then(r => r.json()).then(onSyncOk).catch(() => { st.innerText = 'Offline (Local)'; });
-        } else {
-          dot.className = 'w-2 h-2 rounded-full bg-emerald-400'; st.innerText = 'Local';
-        }
-      }, inmediato ? 50 : 600);
-    }
-
-    function onSyncOk(res) {
-      if (res && res.ok) {
-        document.getElementById('syncDot').className = 'w-2 h-2 rounded-full bg-emerald-400';
-        document.getElementById('syncStatus').innerText = 'Excel OK ' + (res.timestamp || '');
-        if (res.sheetUrl) ['deskExcel', 'mobExcel'].forEach(id => { const el = document.getElementById(id); el.href = res.sheetUrl; el.classList.remove('hidden'); });
-      }
-    }
-
-    function cargarNube() {
-      const cb = (res) => {
-        if (res && res.ok) {
-          onSyncOk({ ok: true, sheetUrl: res.sheetUrl, timestamp: '' });
-          if (res.data) { try { db = JSON.parse(res.data); localStorage.setItem('FINANZAS_FULL_V7', res.data); renderAll(); } catch (e) {} }
-          else guardarDB(true);
-        }
-      };
-      if (typeof google !== 'undefined' && google.script && google.script.run) google.script.run.withSuccessHandler(cb).cargarDesdeExcel();
-      else if (GITHUB_API_URL) fetch(GITHUB_API_URL + '?action=load').then(r => r.json()).then(cb).catch(() => {});
-    }
-
-    // ==================== NAVEGACIÓN ====================
-    function irSec(sec) {
-      const t = { dashboard: 'Inicio', movimientos: 'Gastos y Quincena', ahorro: 'Ahorro y Metas', cuentas: 'Cuentas y Deudas', herramientas: 'Herramientas Pro', ia_stats: 'IA y Estadísticas' };
-      document.getElementById('headerTitle').innerText = t[sec];
-      Object.keys(t).forEach(s => {
-        const el = document.getElementById('sec-' + s);
-        el.classList.toggle('hidden', s !== sec);
-        if (s === sec) { el.classList.remove('view-enter'); void el.offsetWidth; el.classList.add('view-enter'); }
-      });
-      document.querySelectorAll('.nav-item').forEach(b => b.className = b.dataset.nav === sec ? 'nav-item tap w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl font-bold bg-sky-500/15 text-sky-400' : 'nav-item tap w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl font-medium text-slate-400 hover:bg-white/5');
-      document.querySelectorAll('.mob-nav').forEach(b => {
-        const isMas = ['cuentas', 'herramientas', 'ia_stats'].includes(sec) && b.dataset.mob === 'mas';
-        const act = b.dataset.mob === sec || isMas;
-        b.className = act ? 'mob-nav tap text-sky-400 flex flex-col items-center py-1' : 'mob-nav tap text-slate-500 flex flex-col items-center py-1';
-      });
-      if (sec === 'ia_stats') renderGraficas();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-
-    function abrirMasMenu() { const m = document.getElementById('modalMas'); m.classList.remove('hidden'); m.classList.add('flex'); }
-    function irSubTool(sub) {
-      ['compartidos', 'compras', 'precios', 'viajes', 'simulador'].forEach(x => {
-        document.getElementById('tool-' + x).classList.toggle('hidden', x !== sub);
-        document.getElementById('st-' + x).className = x === sub ? 'tap px-3.5 py-2 rounded-xl font-bold bg-sky-500 text-slate-950 shrink-0' : 'tap px-3.5 py-2 rounded-xl font-bold bg-slate-200 dark:bg-white/10 text-slate-400 shrink-0';
-      });
-    }
-
-    function cambiarEspacio(k) { db.workspaceActivo = k; renderAll(); guardarDB(); showToast('Espacio: ' + k.toUpperCase(), 'fa-briefcase text-sky-400'); }
-    function alternarEspacio() { cambiarEspacio(db.workspaceActivo === 'personal' ? 'negocio' : 'personal'); }
-    function toggleTema() { document.documentElement.classList.toggle('dark'); }
-    function toggleAlertas() { document.getElementById('panelAlertas').classList.toggle('hidden'); }
-    function cambiarFrecuencia(f) { ws().config.frecuencia = f; renderAll(); guardarDB(); showToast('Frecuencia: ' + f); }
-    function editarIngresoBase() { const v = prompt('Ingreso base:', ws().config.ingresoBase); if (v !== null && !isNaN(parseFloat(v))) { ws().config.ingresoBase = parseFloat(v); renderAll(); guardarDB(); showToast('Ingreso actualizado'); } }
-    function editarDiaPago() { const v = prompt('Día habitual de pago (1-31):', ws().config.diaPago); if (v !== null && !isNaN(parseInt(v))) { ws().config.diaPago = parseInt(v); renderAll(); guardarDB(); } }
-
-    // ==================== CAPTURA RÁPIDA POR TEXTO ====================
-    function procesarTextoRapido() {
-      const txt = document.getElementById('inputRapidoTexto').value.trim();
-      if (!txt) return;
-      const numMatch = txt.match(/(\d+(?:\.\d+)?)/);
-      if (!numMatch) return showToast('Incluye un monto. Ej: "150 tacos"', 'fa-circle-exclamation text-amber-400');
-      const monto = parseFloat(numMatch[1]);
-      const low = txt.toLowerCase();
-      const tipo = /(recib|gan|cobr|ingres|venta|bono)/.test(low) ? 'ingreso' : 'gasto';
-      let cat = 'Otros';
-      if (/(taco|comida|despensa|cafe|cena|desayuno|almuerzo|pizza|pollo)/.test(low)) cat = 'Comida';
-      else if (/(gas|uber|metro|pasaje|moto|carro|transporte)/.test(low)) cat = 'Transporte / Gasolina';
-      else if (/(luz|agua|internet|tel|renta)/.test(low)) cat = 'Servicios';
-      else if (tipo === 'ingreso') cat = 'Ingreso Extra';
-
-      const cta = ws().cuentas.find(c => low.includes(c.nombre.toLowerCase().split(' ')[0])) || ws().cuentas[0];
-      if (tipo === 'gasto') cta.saldo = cta.tipo === 'credito' ? cta.saldo + monto : Math.max(0, cta.saldo - monto);
-      else cta.saldo += monto;
-
-      ws().movimientos.unshift({ id: Date.now(), fecha: new Date().toISOString().slice(0,10), tipo, categoria: cat, descripcion: txt, cuentaId: cta.id, cuentaNombre: cta.nombre, metodo: 'Rápido', etiqueta: 'rápido', monto });
-      document.getElementById('inputRapidoTexto').value = '';
-      renderAll(); guardarDB();
-      showToast(`${tipo === 'gasto' ? '-' : '+'}${fmt(monto)} en ${cat}`);
-    }
-
-    // ==================== MODAL ULTRARRÁPIDO DE MOVIMIENTO ====================
-    function sumarMonto(c) {
-      const inp = document.getElementById('movMonto');
-      inp.value = (parseFloat(inp.value) || 0) + c;
-    }
-
-    function renderChipsModal() {
-      const catSel = document.getElementById('movCat').value;
-      document.getElementById('gridCatChips').innerHTML = CATS.map(x => {
-        const act = x.n === catSel;
-        return `<button type="button" onclick="setCatMov('${x.n}')" class="tap flex flex-col items-center justify-center p-2 rounded-xl border ${act ? 'bg-sky-500/20 border-sky-400 text-white' : 'bg-slate-100 dark:bg-slate-900/70 border-white/5 text-slate-400'}">
-          <i class="fa-solid ${x.i} text-sm ${x.c} mb-1"></i>
-          <span class="truncate w-full text-center font-semibold">${x.l || x.n}</span>
-        </button>`;
-      }).join('');
-
-      const ctaSel = String(document.getElementById('movCuenta').value);
-      document.getElementById('gridCtaChips').innerHTML = ws().cuentas.map(c => {
-        const act = String(c.id) === ctaSel;
-        return `<button type="button" onclick="setCtaMov(${c.id})" class="tap shrink-0 px-3 py-2 rounded-xl border text-left ${act ? 'bg-sky-500/20 border-sky-400 text-white' : 'bg-slate-100 dark:bg-slate-900/70 border-white/10 text-slate-400'}">
-          <span class="block text-[11px] font-bold">${c.nombre}</span>
-          <span class="block text-[10px] opacity-80">${fmt(c.saldo)}</span>
-        </button>`;
-      }).join('');
-    }
-
-    function setCatMov(cat) { document.getElementById('movCat').value = cat; renderChipsModal(); }
-    function setCtaMov(id) { document.getElementById('movCuenta').value = id; renderChipsModal(); }
-
-    function abrirModalMov(tipo) {
-      const m = document.getElementById('modalMov'); m.classList.remove('hidden'); m.classList.add('flex');
-      if (ws().cuentas.length) document.getElementById('movCuenta').value = ws().cuentas[0].id;
-      document.getElementById('movDest').innerHTML = ws().cuentas.map(c => `<option value="${c.id}">${c.nombre} (${fmt(c.saldo)})</option>`).join('');
-      setTipoMov(tipo);
-      renderChipsModal();
-      setTimeout(() => document.getElementById('movMonto').focus(), 200);
-    }
-
-    function cerrarModal(id) { const m = document.getElementById(id); m.classList.add('hidden'); m.classList.remove('flex'); }
-
-    function setTipoMov(tipo) {
-      document.getElementById('movTipo').value = tipo;
-      document.getElementById('boxDest').classList.toggle('hidden', tipo !== 'transferencia');
-      document.getElementById('boxCats').classList.toggle('hidden', tipo === 'transferencia');
-      ['gasto', 'ingreso', 'transferencia', 'reembolso'].forEach(t => {
-        const b = document.getElementById('mt-' + t);
-        const col = t === 'gasto' ? 'bg-rose-500 text-white shadow' : (t === 'ingreso' || t === 'reembolso' ? 'bg-emerald-500 text-slate-950 shadow' : 'bg-sky-500 text-slate-950 shadow');
-        b.className = t === tipo ? `tap py-2 rounded-xl font-bold ${col}` : 'tap py-2 rounded-xl font-bold text-slate-400';
-      });
-    }
-
-    function guardarMov() {
-      const tipo = document.getElementById('movTipo').value;
-      const monto = parseFloat(document.getElementById('movMonto').value) || 0;
-      const categoria = tipo === 'transferencia' ? 'Transferencia' : document.getElementById('movCat').value;
-      const descripcion = document.getElementById('movDesc').value.trim() || categoria;
-      const cuentaId = parseInt(document.getElementById('movCuenta').value);
-      const etiqueta = document.getElementById('movEtiqueta').value.trim();
-      if (monto <= 0) return showToast('Ingresa un monto mayor a 0', 'fa-circle-exclamation text-amber-400');
-
-      const c = ws().cuentas.find(x => x.id === cuentaId) || ws().cuentas[0];
-      let cuentaNombre = c.nombre;
-      if (tipo === 'gasto') c.saldo = c.tipo === 'credito' ? c.saldo + monto : Math.max(0, c.saldo - monto);
-      else if (tipo === 'ingreso' || tipo === 'reembolso') c.saldo += monto;
-      else if (tipo === 'transferencia') {
-        const dest = ws().cuentas.find(x => x.id === parseInt(document.getElementById('movDest').value));
-        if (!dest || dest.id === c.id) return showToast('Elige una cuenta destino diferente', 'fa-circle-exclamation text-amber-400');
-        c.saldo = Math.max(0, c.saldo - monto); dest.saldo += monto;
-        cuentaNombre = `${c.nombre} → ${dest.nombre}`;
-      }
-      ws().movimientos.unshift({ id: Date.now(), fecha: new Date().toISOString().slice(0,10), tipo, categoria, descripcion, cuentaId: c.id, cuentaNombre, metodo: 'App', etiqueta, monto });
-      document.getElementById('movMonto').value = ''; document.getElementById('movDesc').value = ''; document.getElementById('movEtiqueta').value = '';
-      cerrarModal('modalMov'); renderAll(); guardarDB();
-      showToast('Movimiento guardado');
-    }
-
-    function subirTicket(e) {
-      const file = e.target.files[0]; if (!file) return;
-      showToast('Leyendo ticket...', 'fa-spinner fa-spin text-sky-400');
-      const reader = new FileReader();
-      reader.onload = () => {
-        const base64 = reader.result.split(',')[1], mime = file.type;
-        const ok = (res) => {
-          abrirModalMov('gasto');
-          if (res && res.ok && res.ticket) {
-            document.getElementById('movMonto').value = res.ticket.monto || '';
-            document.getElementById('movDesc').value = res.ticket.establecimiento || 'Ticket';
-            if (res.ticket.categoria) setCatMov(res.ticket.categoria);
-            showToast('Ticket detectado. Revisa y guarda.');
-          } else showToast('Captura manual (sin GEMINI_API_KEY)', 'fa-circle-info text-sky-400');
-        };
-        if (typeof google !== 'undefined' && google.script && google.script.run) google.script.run.withSuccessHandler(ok).escanearTicket(base64, mime);
-        else if (GITHUB_API_URL) fetch(GITHUB_API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'ai_ticket', base64, mimeType: mime }) }).then(r => r.json()).then(ok);
-        else ok({ ok: false });
-      };
-      reader.readAsDataURL(file);
-    }
-
-    function duplicarMov(id) {
-      const m = ws().movimientos.find(x => x.id === id); if (!m) return;
-      const c = ws().cuentas.find(x => x.id === m.cuentaId);
-      if (c && m.tipo === 'gasto') c.saldo = Math.max(0, c.saldo - m.monto);
-      if (c && m.tipo === 'ingreso') c.saldo += m.monto;
-      ws().movimientos.unshift({ ...m, id: Date.now(), fecha: new Date().toISOString().slice(0,10) });
-      renderAll(); guardarDB(); showToast('Movimiento duplicado');
-    }
-
-    function borrarMov(id) {
-      const i = ws().movimientos.findIndex(x => x.id === id); if (i === -1) return;
-      const m = ws().movimientos[i], c = ws().cuentas.find(x => x.id === m.cuentaId);
-      if (c && m.tipo === 'gasto') c.saldo = c.tipo === 'credito' ? Math.max(0, c.saldo - m.monto) : c.saldo + m.monto;
-      if (c && (m.tipo === 'ingreso' || m.tipo === 'reembolso')) c.saldo = Math.max(0, c.saldo - m.monto);
-      ws().movimientos.splice(i, 1); renderAll(); guardarDB(); showToast('Eliminado y saldo revertido', 'fa-trash text-rose-400');
-    }
-
-    function cobrarNomina() {
-      const c = ws().cuentas[0]; if (!c) return;
-      c.saldo += ws().config.ingresoBase;
-      ws().movimientos.unshift({ id: Date.now(), fecha: new Date().toISOString().slice(0,10), tipo: 'ingreso', categoria: 'Nómina / Sueldo', descripcion: 'Pago ' + ws().config.frecuencia, cuentaId: c.id, cuentaNombre: c.nombre, metodo: 'Nómina', etiqueta: '', monto: ws().config.ingresoBase });
-      renderAll(); guardarDB(); showToast(`+${fmt(ws().config.ingresoBase)} sumados a ${c.nombre}`);
-    }
-
-    function cerrarPeriodo() {
-      const ing = ws().movimientos.filter(m => m.tipo === 'ingreso').reduce((a,b) => a+b.monto, 0);
-      const gas = ws().movimientos.filter(m => m.tipo === 'gasto').reduce((a,b) => a+b.monto, 0);
-      if (!confirm(`Cierre de ${ws().config.frecuencia}:\nIngresos: ${fmt(ing)}\nGastos: ${fmt(gas)}\nSobrante: ${fmt(ing-gas)}\n\n¿Guardar cierre y limpiar movimientos actuales?`)) return;
-      ws().cierres.unshift({ id: Date.now(), fecha: new Date().toISOString().slice(0,10), periodo: ws().config.frecuencia.toUpperCase(), ingresos: ing, gastos: gas, sobrante: ing - gas });
-      ws().movimientos = []; renderAll(); guardarDB(); showToast('Periodo cerrado y guardado');
-    }
-
-    // ==================== AHORRO, METAS, CUENTAS Y HERRAMIENTAS ====================
-    function abrirModalMeta() { const m = document.getElementById('modalMeta'); m.classList.remove('hidden'); m.classList.add('flex'); }
-    function guardarMeta() {
-      const nombre = document.getElementById('mNombre').value.trim(), objetivo = parseFloat(document.getElementById('mObj').value) || 0;
-      if (!nombre || objetivo <= 0) return;
-      ws().metas.push({ id: Date.now(), nombre, objetivo, ahorrado: parseFloat(document.getElementById('mAho').value) || 0, aportePeriodo: parseFloat(document.getElementById('mAporte').value) || 500, prioridad: document.getElementById('mPrio').value });
-      cerrarModal('modalMeta'); renderAll(); guardarDB(); showToast('Meta creada');
-    }
-    function abonarMeta(id, fijo) {
-      const m = ws().metas.find(x => x.id === id); if (!m) return;
-      const v = fijo !== null ? fijo : parseFloat(prompt(`Abonar o retirar (-) en ${m.nombre}:`, m.aportePeriodo));
-      if (!isNaN(v)) { m.ahorrado = Math.max(0, Math.min(m.objetivo, m.ahorrado + v)); renderAll(); guardarDB(); showToast(`Abono aplicado a ${m.nombre}`); }
-    }
-    function crearApartado() { const n = prompt('Nombre del apartado:'); if (!n) return; ws().apartados.push({ id: Date.now(), nombre: n, saldo: parseFloat(prompt('Saldo inicial:', '0')) || 0, metaMensual: 0 }); renderAll(); guardarDB(); }
-    function moverApartado(id) { const a = ws().apartados.find(x => x.id === id); const v = parseFloat(prompt(`Mover dinero en ${a.nombre} (+/-):`, '300')); if (!isNaN(v)) { a.saldo = Math.max(0, a.saldo + v); renderAll(); guardarDB(); showToast('Apartado actualizado'); } }
-    function moverFondoEmergencia() { const v = parseFloat(prompt('Abonar (+) o retirar (-) del Fondo de Emergencia:', '500')); if (!isNaN(v)) { ws().fondoEmergencia.saldo = Math.max(0, ws().fondoEmergencia.saldo + v); renderAll(); guardarDB(); showToast('Fondo actualizado'); } }
-    function crearReto() { const nombre = prompt('Nombre del reto:'); if (!nombre) return; ws().retos.push({ id: Date.now(), nombre, pasos: parseInt(prompt('Aportaciones (Ej. 12):', '12')) || 12, montoPaso: parseFloat(prompt('Monto por paso ($):', '500')) || 500, completados: [] }); renderAll(); guardarDB(); }
-    function togglePasoReto(id, paso) { const r = ws().retos.find(x => x.id === id); if (!r) return; const idx = r.completados.indexOf(paso); if (idx > -1) r.completados.splice(idx, 1); else r.completados.push(paso); renderAll(); guardarDB(); }
-
-    function agregarPresupuesto() { const c = prompt('Categoría:', 'Comida'); const l = parseFloat(prompt('Límite ($):', '1500')); if (c && l > 0) { ws().presupuestos.push({ id: Date.now(), categoria: c, limite: l }); renderAll(); guardarDB(); } }
-    function agregarRecordatorio() { const f = prompt('Fecha (Ej. Día 25):', 'Día 25'); const t = prompt('Recordatorio:'); if (f && t) { ws().recordatorios.push({ id: Date.now(), fecha: f, texto: t }); renderAll(); guardarDB(); } }
-    function crearCuenta() { const n = prompt('Nombre cuenta:'); if (!n) return; const t = prompt('Tipo (debito/ahorro/efectivo/credito):', 'debito') || 'debito'; const s = parseFloat(prompt('Saldo ($):', '0')) || 0; const cols = ['grad-blue','grad-purple','grad-emerald','grad-slate','grad-rose']; ws().cuentas.push({ id: Date.now(), nombre: n, tipo: t, saldo: s, color: cols[ws().cuentas.length % 5] }); renderAll(); guardarDB(); }
-    function editarSaldoCta(id) { const c = ws().cuentas.find(x => x.id === id); const v = prompt(`Ajustar saldo de ${c.nombre}:`, c.saldo); if (v !== null && !isNaN(parseFloat(v))) { c.saldo = parseFloat(v); renderAll(); guardarDB(); showToast('Saldo conciliado'); } }
-    function crearDeuda() { const a = prompt('Acreedor (Ej. Mercado Libre):'); if (!a) return; const s = parseFloat(prompt('Saldo pendiente ($):', '3000')) || 0; const t = parseFloat(prompt('Tasa anual (%):', '0')) || 0; const p = parseFloat(prompt('Pago mínimo ($):', '500')) || 100; const f = prompt('Fecha límite:', 'Día 15'); ws().deudas.push({ id: Date.now(), acreedor: a, original: s, saldoPendiente: s, tasaInteres: t, pagoMinimo: p, fechaLimite: f }); renderAll(); guardarDB(); }
-    function abonarDeuda(id) { const d = ws().deudas.find(x => x.id === id); const v = parseFloat(prompt(`Abonar a ${d.acreedor}:`, d.pagoMinimo)); if (!isNaN(v)) { d.saldoPendiente = Math.max(0, d.saldoPendiente - v); renderAll(); guardarDB(); showToast('Abono registrado'); } }
-    function crearRecurrente() { const n = prompt('Suscripción o servicio:'); if (!n) return; const m = parseFloat(prompt('Monto ($):', '300')) || 0; const f = prompt('Frecuencia (semanal/quincenal/mensual/anual):', 'mensual') || 'mensual'; const p = prompt('Próxima fecha:', 'Día 15'); ws().recurrentes.push({ id: Date.now(), nombre: n, monto: m, frecuencia: f, proximaFecha: p, activo: true }); renderAll(); guardarDB(); }
-    function toggleRec(id) { const r = ws().recurrentes.find(x => x.id === id); if (r) { r.activo = !r.activo; renderAll(); guardarDB(); } }
-
-    function crearCompartido() { const c = prompt('Concepto:'); if (!c) return; const t = parseFloat(prompt('Total ($):', '600')) || 0; const p = parseInt(prompt('Entre cuántas personas:', '2')) || 2; const n = prompt('Quién debe:', 'Amigo'); ws().compartidos.unshift({ id: Date.now(), concepto: c, total: t, persona: n, montoPersona: Math.round(t/p), pagado: false }); renderAll(); guardarDB(); }
-    function toggleCompartido(id) { const x = ws().compartidos.find(i => i.id === id); if (x) { x.pagado = !x.pagado; renderAll(); guardarDB(); } }
-    function crearCompraFutura() { const n = prompt('Compra futura:'); if (!n) return; ws().comprasFuturas.unshift({ id: Date.now(), nombre: n, precioEstimado: parseFloat(prompt('Precio estimado ($):', '1500')) || 0, tipo: prompt('¿Necesidad o Gusto?:', 'Gusto') || 'Gusto', prioridad: 'Media', comprado: false, precioReal: 0 }); renderAll(); guardarDB(); }
-    function marcarComprado(id) { const x = ws().comprasFuturas.find(i => i.id === id); const r = parseFloat(prompt(`Precio final pagado por "${x.nombre}":`, x.precioEstimado)); if (!isNaN(r)) { x.comprado = true; x.precioReal = r; renderAll(); guardarDB(); } }
-    function crearPrecio() { const p = prompt('Producto:'); if (!p) return; ws().precios.unshift({ id: Date.now(), producto: p, tienda: prompt('Tienda:', 'Súper'), precio: parseFloat(prompt('Precio ($):', '100')) || 0, fecha: new Date().toISOString().slice(0,10) }); renderAll(); guardarDB(); }
-    function crearViaje() { const n = prompt('Destino / Evento:'); if (!n) return; ws().viajes.unshift({ id: Date.now(), nombre: n, fechas: prompt('Fechas:', 'Próximo mes'), presupuesto: parseFloat(prompt('Presupuesto ($):', '5000')) || 0, gastado: 0 }); renderAll(); guardarDB(); }
-    function abonarGastoViaje(id) { const v = ws().viajes.find(x => x.id === id); const g = parseFloat(prompt(`Gasto en "${v.nombre}":`, '500')); if (!isNaN(g)) { v.gastado += g; renderAll(); guardarDB(); } }
-
-    function correrSimulador() {
-      const m = parseFloat(document.getElementById('simMonto').value) || 0, meses = Math.max(1, parseFloat(document.getElementById('simMeses').value) || 1), esc = document.getElementById('simEscenario').value;
-      const libre = parseFloat(document.getElementById('kpiLibreReal').innerText.replace(/[^0-9.-]+/g, '')) || 0, out = document.getElementById('simOutput');
-      if (m <= 0) { out.innerText = 'Ingresa un monto.'; return; }
-      if (esc === 'compra') {
-        const cuota = m / (meses * facM(ws().config.frecuencia));
-        out.innerHTML = cuota <= libre * 0.5 ? `<strong class="text-emerald-400">✔ Viable:</strong> ${fmt(cuota)} por periodo (quedan ${fmt(libre - cuota)} libres).` : `<strong class="text-rose-400">⚠ Alto impacto:</strong> ${fmt(cuota)} por periodo.`;
-      } else if (esc === 'sueldo') {
-        out.innerHTML = `Cambio anual en tu flujo: <strong>${fmt(m * facM(ws().config.frecuencia) * 12)}</strong>.`;
-      } else {
-        const fe = ws().fondoEmergencia.saldo;
-        out.innerHTML = fe >= m ? `<strong class="text-emerald-400">✔ Cubierto:</strong> Sobran ${fmt(fe - m)} en tu Fondo.` : `<strong class="text-amber-400">⚠ Faltan ${fmt(m - fe)}</strong> adicionales a tu Fondo.`;
-      }
-    }
-
-    function enviarPreguntaIA() {
-      const inp = document.getElementById('chatInput'), q = inp.value.trim(); if (!q) return;
-      const log = document.getElementById('chatLog');
-      log.innerHTML += `<div class="text-right"><span class="inline-block bg-sky-500/20 text-sky-300 px-3 py-1.5 rounded-xl">${q}</span></div>`;
-      inp.value = '';
-      const d = ws(), liq = d.cuentas.reduce((a,c)=>c.tipo==='credito'?a:a+c.saldo,0), gas = d.movimientos.filter(m=>m.tipo==='gasto').reduce((a,b)=>a+b.monto,0);
-      const ctx = JSON.stringify({ frecuencia: d.config.frecuencia, ingresoBase: d.config.ingresoBase, liquidez: liq, gastosPeriodo: gas, deudas: d.deudas, metas: d.metas });
-      const show = (t) => { log.innerHTML += `<div class="text-left"><span class="inline-block bg-slate-800 text-slate-200 px-3 py-2 rounded-xl">${t}</span></div>`; log.scrollTop = log.scrollHeight; };
-      const local = () => {
-        const cats = {}; d.movimientos.filter(m=>m.tipo==='gasto').forEach(m => cats[m.categoria]=(cats[m.categoria]||0)+m.monto);
-        const top = Object.entries(cats).sort((a,b)=>b[1]-a[1])[0];
-        show(`<strong>Tus datos reales:</strong> Tienes ${fmt(liq)} en cuentas y llevas ${fmt(gas)} en gastos.${top ? ` Tu mayor gasto es <strong>${top[0]} (${fmt(top[1])})</strong>.` : ''}`);
-      };
-      const onRes = (r) => r && r.ok && r.respuesta ? show(r.respuesta.replace(/\n/g,'<br>')) : local();
-      if (typeof google !== 'undefined' && google.script && google.script.run) google.script.run.withSuccessHandler(onRes).consultarIA(q, ctx);
-      else if (GITHUB_API_URL) fetch(GITHUB_API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'ai_chat', prompt: q, contexto: ctx }) }).then(r=>r.json()).then(onRes).catch(local);
-      else local();
-    }
-
-    // ==================== RENDER GENERAL ====================
-    function renderAll() {
-      const d = ws(), freq = d.config.frecuencia, isP = db.workspaceActivo === 'personal';
-      document.getElementById('badgeWs').innerText = isP ? 'Personal' : 'Negocio';
-      document.getElementById('mobWsTxt').innerText = isP ? 'Negocio' : 'Personal';
-      document.getElementById('d-ws-personal').className = isP ? 'tap py-1.5 rounded-lg font-bold bg-sky-500 text-slate-950' : 'tap py-1.5 rounded-lg font-medium text-slate-400';
-      document.getElementById('d-ws-negocio').className = !isP ? 'tap py-1.5 rounded-lg font-bold bg-sky-500 text-slate-950' : 'tap py-1.5 rounded-lg font-medium text-slate-400';
-      document.getElementById('lblMoneda').innerText = db.moneda || '$';
-
-      ['semanal','quincenal','mensual'].forEach(f => document.getElementById('freq-'+f).className = f===freq ? 'tap px-2.5 py-1 rounded-lg font-bold bg-sky-500 text-slate-950' : 'tap px-2.5 py-1 rounded-lg font-medium text-slate-400');
-      document.getElementById('dashIngreso').innerText = `Base: ${fmt(d.config.ingresoBase)} ✎`;
-      document.getElementById('dashDiaPago').innerText = `Pago: Día ${d.config.diaPago}`;
-
-      const totCtas = d.cuentas.reduce((a,c)=>c.tipo==='credito'?a:a+c.saldo,0);
-      const totDeu = d.deudas.reduce((a,x)=>a+x.saldoPendiente,0) + d.cuentas.reduce((a,c)=>c.tipo==='credito'?a+c.saldo:a,0);
-      const totRes = d.metas.reduce((a,m)=>a+m.ahorrado,0) + d.apartados.reduce((a,x)=>a+x.saldo,0) + d.fondoEmergencia.saldo;
-      const ing = d.movimientos.filter(m=>m.tipo==='ingreso').reduce((a,b)=>a+b.monto,0);
-      const gas = d.movimientos.filter(m=>m.tipo==='gasto').reduce((a,b)=>a+b.monto,0);
-      const recM = d.recurrentes.filter(r=>r.activo).reduce((a,r)=>a+(r.frecuencia==='semanal'?r.monto*4:(r.frecuencia==='quincenal'?r.monto*2:(r.frecuencia==='anual'?r.monto/12:r.monto))),0);
-      const comp = (recM / facM(freq)) + d.deudas.filter(x=>x.saldoPendiente>0).reduce((a,x)=>a+x.pagoMinimo,0);
-      const libre = totCtas - totRes - comp;
-
-      document.getElementById('kpiLibreReal').innerText = fmt(libre);
-      document.getElementById('kpiLibreDia').innerText = `${fmt(libre / diasP(freq))} libres por día (${diasP(freq)} días)`;
-      document.getElementById('kpiPatrimonio').innerText = fmt(totCtas - totDeu);
-      document.getElementById('kpiCuentas').innerText = fmt(totCtas);
-      document.getElementById('kpiReservado').innerText = fmt(totRes);
-      document.getElementById('kpiDeudas').innerText = fmt(totDeu);
-      document.getElementById('kpiIng').innerText = fmt(ing);
-      document.getElementById('kpiGas').innerText = fmt(gas);
-      document.getElementById('kpiComp').innerText = fmt(comp);
-      document.getElementById('kpiMetasPct').innerText = (d.metas.length ? Math.round(d.metas.reduce((a,m)=>a+Math.min(100,(m.ahorrado/m.objetivo)*100),0)/d.metas.length) : 0) + '%';
-
-      const alertas = [];
-      if (libre < 500) alertas.push('Saldo libre bajo (' + fmt(libre) + ').');
-      d.presupuestos.forEach(p => { const g = d.movimientos.filter(m=>m.tipo==='gasto'&&m.categoria===p.categoria).reduce((a,b)=>a+b.monto,0); const pct = Math.round((g/p.limite)*100); if (pct >= 75) alertas.push(`Presupuesto "${p.categoria}" al ${pct}%.`); });
-      const bAl = document.getElementById('badgeAlertas'); bAl.innerText = alertas.length; bAl.classList.toggle('hidden', alertas.length === 0);
-      document.getElementById('listaAlertas').innerHTML = alertas.length ? alertas.map(a=>`<p>• ${a}</p>`).join('') : '<p class="text-slate-400">Sin alertas pendientes.</p>';
-
-      const cal = [{ f: `Día ${d.config.diaPago}`, t: `Día de pago (${freq})`, c: 'text-emerald-400' }];
-      d.deudas.filter(x=>x.saldoPendiente>0).forEach(x => cal.push({ f: x.fechaLimite || 'Pendiente', t: `${x.acreedor} (${fmt(x.pagoMinimo)})`, c: 'text-rose-400' }));
-      d.recurrentes.filter(r=>r.activo).forEach(r => cal.push({ f: r.proximaFecha || 'Mensual', t: `${r.nombre} (${fmt(r.monto)})`, c: 'text-amber-400' }));
-      (d.recordatorios || []).forEach(r => cal.push({ f: r.fecha, t: r.texto, c: 'text-sky-400' }));
-      document.getElementById('listaCalendario').innerHTML = cal.map(i => `<div class="py-2.5 flex justify-between"><span class="font-bold ${i.c}">${i.f}</span><span class="text-right">${i.t}</span></div>`).join('');
-
-      document.getElementById('dashPresupuestos').innerHTML = d.presupuestos.map(p => {
-        const g = d.movimientos.filter(m=>m.tipo==='gasto'&&m.categoria===p.categoria).reduce((a,b)=>a+b.monto,0), pct = Math.min(100, Math.round((g/p.limite)*100));
-        const col = pct>=90?'bg-rose-500':(pct>=75?'bg-amber-400':(pct>=50?'bg-sky-400':'bg-emerald-500'));
-        return `<div><div class="flex justify-between mb-1"><strong>${p.categoria}</strong><span>${fmt(g)} / ${fmt(p.limite)} (${pct}%)</span></div><div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden"><div class="${col} h-2 rounded-full transition-all duration-500" style="width:${pct}%"></div></div></div>`;
-      }).join('');
-
-      renderMovs(); renderAhorro(totRes, recM); renderCuentas(recM); renderHerramientas();
-    }
-
-    function renderMovs() {
-      const d = ws(), fc = document.getElementById('fCuenta'), cur = fc.value;
-      fc.innerHTML = '<option value="todas">Todas las cuentas</option>' + d.cuentas.map(c=>`<option value="${c.id}">${c.nombre}</option>`).join('');
-      if (cur) fc.value = cur;
-      const q = (document.getElementById('fTxt').value||'').toLowerCase(), tp = document.getElementById('fTipo').value, ct = fc.value;
-      const list = d.movimientos.filter(m => (tp==='todos'||m.tipo===tp) && (ct==='todas'||String(m.cuentaId)===ct) && (!q || m.descripcion.toLowerCase().includes(q) || String(m.monto).includes(q) || (m.etiqueta||'').toLowerCase().includes(q)));
-      document.getElementById('listaMovs').innerHTML = list.length ? list.map(m => {
-        const col = m.tipo==='gasto'?'text-rose-400':(m.tipo==='transferencia'?'text-sky-400':'text-emerald-400');
-        const catObj = CATS.find(c => c.n === m.categoria) || { i: 'fa-receipt', c: 'text-slate-400' };
-        return `<div class="py-3 flex justify-between items-center gap-2"><div class="flex items-center gap-3"><div class="w-9 h-9 rounded-xl bg-white/5 flex items-center justify-center shrink-0"><i class="fa-solid ${catObj.i} ${catObj.c}"></i></div><div><p class="font-bold">${m.descripcion}</p><p class="text-[10px] text-slate-400">${m.fecha} • ${m.cuentaNombre} ${m.etiqueta?'• #'+m.etiqueta:''}</p></div></div><div class="flex items-center gap-2.5"><strong class="${col}">${m.tipo==='gasto'?'-':(m.tipo==='transferencia'?'⇄ ':'+')}${fmt(m.monto)}</strong><button onclick="duplicarMov(${m.id})" class="tap text-slate-400 hover:text-sky-400"><i class="fa-regular fa-copy"></i></button><button onclick="borrarMov(${m.id})" class="tap text-slate-400 hover:text-rose-400"><i class="fa-solid fa-trash"></i></button></div></div>`;
-      }).join('') : '<p class="text-center text-slate-500 py-6">Sin movimientos.</p>';
-      document.getElementById('listaCierres').innerHTML = d.cierres.length ? d.cierres.map(c=>`<div class="py-2 flex justify-between"><span>${c.fecha} (${c.periodo})</span><strong>Sobrante: ${fmt(c.sobrante)}</strong></div>`).join('') : '<p class="text-slate-500 py-2">Sin cierres aún.</p>';
-    }
-
-    function renderAhorro(totRes, recM) {
-      const d = ws();
-      document.getElementById('ahorroHero').innerText = fmt(totRes);
-      const baseM = Math.max(4000, recM + 3000), metaFE = baseM * d.fondoEmergencia.mesesMeta;
-      document.getElementById('feSaldo').innerText = fmt(d.fondoEmergencia.saldo);
-      document.getElementById('feMeses').innerText = `${(d.fondoEmergencia.saldo/baseM).toFixed(1)} meses`;
-      document.getElementById('feBarra').style.width = Math.min(100, Math.round((d.fondoEmergencia.saldo/metaFE)*100)) + '%';
-      document.getElementById('feRec').innerText = `Meta recomendada (${d.fondoEmergencia.mesesMeta} meses): ${fmt(metaFE)}`;
-
-      document.getElementById('gridMetas').innerHTML = d.metas.map(m => {
-        const falt = Math.max(0, m.objetivo - m.ahorrado), pct = Math.min(100, Math.round((m.ahorrado/m.objetivo)*100)), pRest = m.aportePeriodo > 0 ? Math.ceil(falt / m.aportePeriodo) : 0;
-        return `<div class="glass p-4 space-y-3 text-xs"><div class="flex justify-between"><div><span class="text-[10px] font-bold text-sky-400 uppercase">Prioridad ${m.prioridad}</span><h4 class="font-extrabold text-sm">${m.nombre}</h4></div><span class="text-sm font-black text-emerald-400">${pct}%</span></div><div class="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden"><div class="bg-gradient-to-r from-emerald-400 to-sky-400 h-2.5 rounded-full transition-all duration-500" style="width:${pct}%"></div></div><div class="flex justify-between text-slate-400"><span>${fmt(m.ahorrado)} / ${fmt(m.objetivo)}</span><span>Faltan ${pRest} periodos</span></div><div class="flex gap-2 pt-1"><button onclick="abonarMeta(${m.id},${m.aportePeriodo})" class="tap bg-emerald-500/20 text-emerald-400 px-3 py-1.5 rounded-xl font-bold">+${fmt(m.aportePeriodo)}</button><button onclick="abonarMeta(${m.id},null)" class="tap bg-white/10 px-3 py-1.5 rounded-xl">Otro / Retirar</button></div></div>`;
-      }).join('');
-
-      document.getElementById('gridApartados').innerHTML = d.apartados.map(a => `<div onclick="moverApartado(${a.id})" class="tap glass p-4 cursor-pointer flex justify-between items-center text-xs"><div><span class="text-[10px] text-purple-400 font-bold uppercase block">Apartado</span><strong>${a.nombre}</strong></div><strong class="text-base text-purple-400">${fmt(a.saldo)}</strong></div>`).join('');
-
-      document.getElementById('gridRetos').innerHTML = (d.retos || []).map(r => {
-        const tot = r.pasos * r.montoPaso, act = r.completados.length * r.montoPaso;
-        let boxes = '';
-        for (let i = 1; i <= Math.min(r.pasos, 24); i++) {
-          const ok = r.completados.includes(i);
-          boxes += `<button onclick="togglePasoReto(${r.id},${i})" class="tap w-8 h-8 rounded-xl text-[11px] font-bold ${ok?'bg-amber-400 text-slate-950 shadow':'bg-white/10 text-slate-400'}">${i}</button>`;
-        }
-        return `<div class="glass p-4 space-y-2.5 text-xs"><div class="flex justify-between"><strong>${r.nombre}</strong><span class="text-amber-400 font-bold">${fmt(act)} / ${fmt(tot)}</span></div><div class="flex flex-wrap gap-1.5">${boxes}</div></div>`;
-      }).join('');
-    }
-
-    function renderCuentas(recM) {
-      const d = ws();
-      document.getElementById('gridCuentas').innerHTML = d.cuentas.map(c => `<div onclick="editarSaldoCta(${c.id})" class="tap ${c.color} p-4 rounded-2xl text-white cursor-pointer shadow-lg"><div class="flex justify-between text-[10px] uppercase opacity-80"><span>${c.tipo}</span><span>Editar ✎</span></div><h4 class="font-bold text-sm mt-1">${c.nombre}</h4><p class="text-2xl font-black mt-2">${fmt(c.saldo)}</p></div>`).join('');
-      const est = document.getElementById('estDeuda').value, ord = [...d.deudas].sort((a,b) => est==='nieve' ? a.saldoPendiente - b.saldoPendiente : b.tasaInteres - a.tasaInteres);
-      document.getElementById('listaDeudas').innerHTML = ord.map((x,i) => `<div class="p-3.5 rounded-2xl bg-slate-900/70 border border-white/10 text-xs space-y-2"><div class="flex justify-between"><strong>#${i+1} ${x.acreedor}</strong><span class="text-rose-400 font-bold">${x.tasaInteres}%</span></div><div class="flex justify-between text-slate-400"><span>Saldo: <strong class="text-white">${fmt(x.saldoPendiente)}</strong></span><span>Mín: ${fmt(x.pagoMinimo)}</span></div><button onclick="abonarDeuda(${x.id})" class="tap w-full py-1.5 rounded-xl bg-rose-500/20 text-rose-400 font-bold">Abonar</button></div>`).join('');
-      document.getElementById('recAnual').innerText = `Costo anual estimado: ${fmt((recM||0)*12)}`;
-      document.getElementById('listaRecurrentes').innerHTML = d.recurrentes.map(r => `<div class="py-2.5 flex justify-between items-center ${r.activo?'':'opacity-40'}"><div><strong>${r.nombre}</strong><span class="text-[10px] text-slate-400 block">${r.frecuencia} • ${r.proximaFecha}</span></div><div class="flex items-center gap-2"><strong class="text-amber-400">${fmt(r.monto)}</strong><button onclick="toggleRec(${r.id})" class="tap px-2.5 py-1 rounded-lg bg-white/10 text-[10px]">${r.activo?'Pausar':'Activar'}</button></div></div>`).join('');
-    }
-
-    function renderHerramientas() {
-      const d = ws();
-      document.getElementById('listaCompartidos').innerHTML = (d.compartidos||[]).length ? d.compartidos.map(x => `<div class="py-2.5 flex justify-between items-center"><div><strong>${x.concepto}</strong><span class="text-[10px] text-slate-400 block">${x.persona} debe ${fmt(x.montoPersona)}</span></div><button onclick="toggleCompartido(${x.id})" class="tap px-2.5 py-1 rounded-lg font-bold ${x.pagado?'bg-emerald-500/20 text-emerald-400':'bg-amber-500/20 text-amber-400'}">${x.pagado?'✔ Pagado':'Pendiente'}</button></div>`).join('') : '<p class="text-slate-500 py-3">Sin gastos compartidos.</p>';
-      document.getElementById('listaCompras').innerHTML = (d.comprasFuturas||[]).length ? d.comprasFuturas.map(x => `<div class="py-2.5 flex justify-between items-center"><div><strong>${x.nombre}</strong> <span class="text-[10px] px-1.5 py-0.5 rounded bg-white/10">${x.tipo}</span><span class="text-[10px] text-slate-400 block">Estimado: ${fmt(x.precioEstimado)} ${x.comprado?'• Real: '+fmt(x.precioReal):''}</span></div>${x.comprado?'<span class="text-emerald-400 font-bold">✔ Comprado</span>':`<button onclick="marcarComprado(${x.id})" class="tap bg-sky-500/20 text-sky-400 px-2.5 py-1 rounded-lg font-bold">Comprar</button>`}</div>`).join('') : '<p class="text-slate-500 py-3">Lista vacía.</p>';
-      document.getElementById('listaPrecios').innerHTML = (d.precios||[]).length ? d.precios.map(x => `<div class="py-2.5 flex justify-between"><div><strong>${x.producto}</strong><span class="text-[10px] text-slate-400 block">${x.tienda} • ${x.fecha}</span></div><strong class="text-amber-400">${fmt(x.precio)}</strong></div>`).join('') : '<p class="text-slate-500 py-3">Sin precios registrados.</p>';
-      document.getElementById('listaViajes').innerHTML = (d.viajes||[]).length ? d.viajes.map(v => `<div class="p-3.5 rounded-2xl bg-slate-900/70 border border-white/10 space-y-2"><div class="flex justify-between"><strong>${v.nombre}</strong><span class="text-slate-400">${v.fechas}</span></div><div class="flex justify-between"><span>Gastado: <strong class="text-rose-400">${fmt(v.gastado)}</strong></span><span>Presup: ${fmt(v.presupuesto)}</span></div><button onclick="abonarGastoViaje(${v.id})" class="tap w-full py-1.5 rounded-xl bg-purple-500/20 text-purple-300 font-bold">+ Anotar Gasto</button></div>`).join('') : '<p class="text-slate-500 py-2">Sin viajes creados.</p>';
-    }
-
-    function renderGraficas() {
-      const d = ws(), map = {};
-      d.movimientos.filter(m=>m.tipo==='gasto').forEach(m => map[m.categoria]=(map[m.categoria]||0)+m.monto);
-      if (chartCat) chartCat.destroy();
-      chartCat = new Chart(document.getElementById('chartCat'), { type: 'doughnut', data: { labels: Object.keys(map).length?Object.keys(map):['Sin datos'], datasets: [{ data: Object.values(map).length?Object.values(map):[1], backgroundColor: ['#0ea5e9','#10b981','#f59e0b','#f43f5e','#8b5cf6'], borderWidth: 0 }] }, options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { position: 'right', labels: { color: '#94a3b8', font: { size: 10 } } } } } });
-
-      const ahoM = (d.config.ingresoBase * facM(d.config.frecuencia)) * (d.config.metaAhorroPct / 100);
-      const liq = d.cuentas.reduce((a,c)=>c.tipo==='credito'?a:a+c.saldo, 0);
-      if (chartProy) chartProy.destroy();
-      chartProy = new Chart(document.getElementById('chartProy'), { type: 'line', data: { labels: ['Hoy','3 Meses','6 Meses','12 Meses'], datasets: [
-        { label: 'Optimista', data: [liq, liq+ahoM*3.75, liq+ahoM*7.5, liq+ahoM*15], borderColor: '#10b981', tension: 0.35 },
-        { label: 'Realista', data: [liq, liq+ahoM*3, liq+ahoM*6, liq+ahoM*12], borderColor: '#0ea5e9', tension: 0.35 },
-        { label: 'Conservador', data: [liq, liq+ahoM*2, liq+ahoM*4, liq+ahoM*8], borderColor: '#f59e0b', tension: 0.35 }
-      ] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8', font: { size: 10 } } } }, scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' } } } } });
-    }
-
-    function exportarCSV() { let csv = 'Fecha,Tipo,Categoria,Descripcion,Cuenta,Monto\n'; ws().movimientos.forEach(m => csv += `${m.fecha},${m.tipo},${m.categoria},"${m.descripcion}","${m.cuentaNombre}",${m.monto}\n`); const a = document.createElement('a'); a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv); a.download = 'movimientos.csv'; a.click(); }
-    function exportarJSON() { const a = document.createElement('a'); a.href = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(db, null, 2)); a.download = 'respaldo_finanzas_v7.json'; a.click(); }
-    function importarJSON(e) { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { try { db = JSON.parse(r.result); renderAll(); guardarDB(true); showToast('Respaldo restaurado'); } catch (err) { showToast('Archivo inválido', 'fa-triangle-exclamation text-rose-400'); } }; r.readAsText(f); }
-    function configurarPin() { const p = prompt('PIN de 4 dígitos (vacío para quitar):', db.pin||''); if (p !== null) { db.pin = p.trim().slice(0,4); guardarDB(); showToast(db.pin ? 'PIN activado' : 'PIN desactivado'); } }
-    function desbloquearPin() { if (document.getElementById('pinInputUnlock').value === db.pin) { document.getElementById('pinOverlay').classList.add('hidden'); document.getElementById('pinOverlay').classList.remove('flex'); } else showToast('PIN incorrecto', 'fa-lock text-rose-400'); }
-    function cambiarMoneda() { const m = prompt('Símbolo de moneda (Ej. $, USD, €):', db.moneda||'$'); if (m) { db.moneda = m.trim(); renderAll(); guardarDB(); } }
-
-    window.onload = () => {
-      if (db.pin) { document.getElementById('pinOverlay').classList.remove('hidden'); document.getElementById('pinOverlay').classList.add('flex'); }
-      renderAll();
-      cargarNube();
-    };
-  </script>
+  <script src="js/app.js"></script>
 </body>
 </html>
