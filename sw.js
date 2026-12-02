@@ -1,4 +1,4 @@
-const CACHE_NAME = 'finanzas-pro-static-v2.5';
+const CACHE_NAME = 'finanzas-pro-static-v2.6';
 
 // Solo archivos estáticos de la interfaz (nunca datos financieros)
 const STATIC_ASSETS = [
