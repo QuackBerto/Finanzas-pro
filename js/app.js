@@ -670,6 +670,9 @@ function renderConfig() {
         </button>
         <button onclick="saveDB(true)" class="tap px-4 py-2.5 rounded-xl bg-[#101722] border border-[#263244] font-bold">Sincronizar Excel</button>
         <button onclick="exportBackup()" class="tap px-4 py-2.5 rounded-xl bg-[#101722] border border-[#263244] font-bold">Respaldo JSON</button>
+        <button onclick="factoryResetAll()" class="tap px-4 py-2.5 rounded-xl bg-[#F16B75]/15 text-neg border border-[#F16B75]/30 font-bold">
+          <i class="fa-solid fa-rotate-left mr-1"></i>Borrar Todo (Empezar de 0)
+        </button>
       </div>
     </div>
   `;
