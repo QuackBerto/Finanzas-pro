@@ -1,13 +1,13 @@
 {
-  "name": "Finanzas Pro Enterprise",
+  "name": "Finanzas Pro 2.0",
   "short_name": "Finanzas Pro",
-  "description": "Control de quincenas, gastos, metas de ahorro y deudas sincronizado con Google Sheets.",
+  "description": "Administración financiera personal sincronizada con Google Sheets.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#070b14",
-  "theme_color": "#070b14",
+  "background_color": "#090D14",
+  "theme_color": "#090D14",
   "icons": [
     {
       "src": "icon-192.png",

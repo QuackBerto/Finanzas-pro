@@ -1,5 +1,5 @@
 // PEGA AQUÍ LA URL /exec DE TU IMPLEMENTACIÓN DE GOOGLE APPS SCRIPT
-const API_URL = "https://script.google.com/macros/s/AKfycbzUHKQxZ0L_jKZSTMDchuGf94U6Zl20eFX0o8G2qNJLqRAcnX-v38ha8N4XmrJK8qs5/exec";
+const API_URL = "https://script.google.com/macros/s/TU_ID_AQUI/exec";
 
 const NAV_ITEMS = [
   { id: 'inicio', label: 'Inicio', icon: 'fa-house' },
@@ -65,7 +65,33 @@ function toast(msg, isErr = false) {
   toastTimer = setTimeout(() => { t.classList.add('-translate-y-24', 'opacity-0'); t.classList.remove('translate-y-0', 'opacity-100'); }, 2400);
 }
 
-// ==================== API & SEGURIDAD ====================
+// ==================== API, SEGURIDAD Y COLA OFFLINE ====================
+const QUEUE_KEY = 'FP2_SYNC_QUEUE';
+let isFlushing = false;
+
+function getSyncQueue() {
+  try { return JSON.parse(localStorage.getItem(QUEUE_KEY)) || []; }
+  catch { return []; }
+}
+function setSyncQueue(q) { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); }
+
+function updateSyncBadge(mode, extra = '') {
+  const dot = document.getElementById('syncDot');
+  const txt = document.getElementById('syncText');
+  if (!dot || !txt) return;
+  const pending = getSyncQueue().length;
+  if (mode === 'saving') {
+    dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+    txt.innerText = 'Sincronizando...';
+  } else if (mode === 'offline') {
+    dot.className = 'w-2 h-2 rounded-full bg-vio';
+    txt.innerText = pending > 0 ? `Offline (${pending} pendiente${pending > 1 ? 's' : ''})` : 'Sin conexión (Local)';
+  } else if (mode === 'ok') {
+    dot.className = 'w-2 h-2 rounded-full bg-pos';
+    txt.innerText = extra || 'Sheets OK';
+  }
+}
+
 async function apiCall(method, paramsOrBody) {
   if (!API_URL || API_URL.includes('TU_ID_AQUI')) return { ok: false, offline: true };
   if (method === 'GET') {
@@ -82,20 +108,50 @@ async function apiCall(method, paramsOrBody) {
 }
 
 function saveDB(immediate = false) {
+  db._updatedAt = Date.now();
   localStorage.setItem('FP2_CACHE', JSON.stringify(db));
-  const dot = document.getElementById('syncDot'), txt = document.getElementById('syncText');
-  dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse'; txt.innerText = 'Guardando...';
+
+  const queue = getSyncQueue();
+  queue.push({ ts: db._updatedAt });
+  setSyncQueue(queue);
+
+  if (!navigator.onLine) {
+    updateSyncBadge('offline');
+    return;
+  }
+
+  updateSyncBadge('saving');
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(async () => {
-    try {
-      const res = await apiCall('POST', { action: 'save', payload: JSON.stringify(db) });
-      if (res.locked) return showLock();
-      if (res.ok) {
-        dot.className = 'w-2 h-2 rounded-full bg-pos'; txt.innerText = 'Sheets OK ' + res.timestamp;
-        setSheetLinks(res.sheetUrl);
-      } else { dot.className = 'w-2 h-2 rounded-full bg-vio'; txt.innerText = 'Local'; }
-    } catch { dot.className = 'w-2 h-2 rounded-full bg-vio'; txt.innerText = 'Offline'; }
-  }, immediate ? 50 : 600);
+  syncTimer = setTimeout(() => flushOfflineQueue(), immediate ? 50 : 600);
+}
+
+async function flushOfflineQueue(showNotice = false) {
+  const queue = getSyncQueue();
+  if (!queue.length || isFlushing) return true;
+  if (!navigator.onLine || (hasPin && !sessionToken)) {
+    updateSyncBadge('offline');
+    return false;
+  }
+
+  isFlushing = true;
+  updateSyncBadge('saving');
+  try {
+    const res = await apiCall('POST', { action: 'save', payload: JSON.stringify(db) });
+    if (res.locked) { isFlushing = false; showLock(); return false; }
+    if (res.ok) {
+      setSyncQueue([]);
+      setSheetLinks(res.sheetUrl);
+      updateSyncBadge('ok', 'Sheets OK ' + (res.timestamp || ''));
+      if (showNotice) toast(`Sincronizado (${queue.length} cambio${queue.length > 1 ? 's' : ''} subido${queue.length > 1 ? 's' : ''})`);
+      isFlushing = false;
+      return true;
+    }
+    updateSyncBadge('offline');
+  } catch {
+    updateSyncBadge('offline');
+  }
+  isFlushing = false;
+  return false;
 }
 
 function setSheetLinks(url) {
@@ -107,7 +163,10 @@ function showLock() {
   const el = document.getElementById('lockScreen');
   el.classList.remove('hidden'); el.classList.add('flex');
   document.getElementById('pinUnlockInput').value = '';
-  setTimeout(() => document.getElementById('pinUnlockInput').focus(), 150);
+  const hasBio = !!(localStorage.getItem('FP2_BIO_CRED') && localStorage.getItem('FP2_BIO_KEY'));
+  const btnBio = document.getElementById('btnBioUnlock');
+  if (btnBio) btnBio.classList.toggle('hidden', !hasBio);
+  if (!hasBio) setTimeout(() => document.getElementById('pinUnlockInput').focus(), 150);
 }
 
 function lockNow() {
@@ -134,17 +193,37 @@ async function unlockWithPin() {
 }
 
 async function loadCloudDB() {
+  if (getSyncQueue().length > 0) {
+    await flushOfflineQueue(true);
+    render();
+    return;
+  }
+  if (!navigator.onLine) {
+    updateSyncBadge('offline');
+    render();
+    return;
+  }
   try {
     const res = await apiCall('GET', { action: 'load' });
     if (res.locked) return showLock();
     if (res.ok) {
       setSheetLinks(res.sheetUrl);
-      if (res.data) { db = JSON.parse(res.data); localStorage.setItem('FP2_CACHE', res.data); }
-      else saveDB(true);
-      document.getElementById('syncText').innerText = 'Sheets conectado';
+      if (res.data) {
+        const cloudDb = JSON.parse(res.data);
+        if (!db._updatedAt || (cloudDb._updatedAt || 0) >= db._updatedAt) {
+          db = cloudDb;
+          localStorage.setItem('FP2_CACHE', res.data);
+        }
+      } else {
+        saveDB(true);
+      }
+      updateSyncBadge('ok', 'Sheets conectado');
       render();
     }
-  } catch { render(); }
+  } catch {
+    updateSyncBadge('offline');
+    render();
+  }
 }
 
 function resetIdleTimer() {
@@ -205,7 +284,7 @@ function render() {
   if (currentRoute === 'analisis') mountAnalisisCharts();
 }
 
-// ==================== 1. INICIO (DASHBOARD) ====================
+// ==================== 1. INICIO ====================
 function renderInicio() {
   const m = getMetrics();
   const salud = m.tasaAhorro >= 20 ? 'Excelente' : (m.tasaAhorro >= 10 ? 'Estable' : 'Atención');
@@ -214,7 +293,6 @@ function renderInicio() {
   const prox = db.calendario.filter(x => !x.pagado).slice(0, 4);
 
   return `
-    <!-- 6 Indicadores Principales -->
     <div class="grid grid-cols-2 lg:grid-cols-3 gap-3">
       <div class="fp-card p-4 border-l-4 border-l-[#9B8AFB]">
         <span class="text-[11px] uppercase font-bold text-muted">Dinero Disponible</span>
@@ -248,13 +326,11 @@ function renderInicio() {
       </div>
     </div>
 
-    <!-- Gráficas Dashboard -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <div class="fp-card p-4"><h3 class="text-xs font-bold uppercase text-muted mb-3">Ingresos vs. Gastos (Mes actual)</h3><div class="h-52"><canvas id="cDashBar"></canvas></div></div>
       <div class="fp-card p-4"><h3 class="text-xs font-bold uppercase text-muted mb-3">Distribución por Categoría</h3><div class="h-52"><canvas id="cDashPie"></canvas></div></div>
     </div>
 
-    <!-- Actividad Reciente + Próximos Pagos + Presupuestos -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
       <div class="fp-card p-4 space-y-3">
         <div class="flex justify-between"><h3 class="font-bold uppercase text-muted">Actividad Reciente</h3><button onclick="navigate('movimientos')" class="text-vio font-bold">Ver todo</button></div>
@@ -480,7 +556,7 @@ function renderCalendario() {
   `;
 }
 
-// ==================== 7. HERRAMIENTAS (CALCULADORAS, AUTO, MI VIDA) ====================
+// ==================== 7. HERRAMIENTAS ====================
 function renderHerramientas() {
   const tabs = [['calculadoras', 'Calculadoras'], ['auto', 'Automóvil'], ['mivida', 'Mi Vida'], ['suscripciones', 'Suscripciones']];
   let body = '';
@@ -546,7 +622,6 @@ async function askQuack() {
   chat.innerHTML += `<div class="text-right"><span class="inline-block bg-[#9B8AFB]/20 text-vio px-3 py-1.5 rounded-xl">${q}</span></div>`;
   inp.value = '';
 
-  // Si detecta intención de registrar movimiento, solicita confirmación antes de tocar datos
   const num = q.match(/(\d+(?:\.\d+)?)/);
   if (num && /(gast|pagu|compr|recib|cobr|ingres)/i.test(q)) {
     const tipo = /(recib|cobr|ingres)/i.test(q) ? 'ingreso' : 'gasto';
@@ -583,14 +658,18 @@ function confirmAIAction() {
 
 // ==================== 9. CONFIGURACIÓN Y SEGURIDAD ====================
 function renderConfig() {
+  const hasBio = !!(localStorage.getItem('FP2_BIO_CRED') && localStorage.getItem('FP2_BIO_KEY'));
   return `
     <div class="fp-card p-5 space-y-4 text-xs">
-      <h3 class="font-extrabold text-sm">Seguridad (PIN 6 Dígitos en Apps Script)</h3>
-      <p class="text-muted">Tu PIN se cifra con SHA-256 en Google Apps Script y protege la lectura y escritura de tu Excel.</p>
+      <h3 class="font-extrabold text-sm">Seguridad (PIN y Face ID)</h3>
+      <p class="text-muted">Tu PIN se cifra con SHA-256 en Google Apps Script. Face ID usa WebAuthn nativo de tu dispositivo.</p>
       <div class="flex flex-wrap gap-2">
         <button onclick="setupPinPrompt()" class="tap px-4 py-2.5 rounded-xl bg-vio text-[#090D14] font-bold">${hasPin ? 'Cambiar / Quitar PIN' : 'Activar PIN de 6 dígitos'}</button>
-        <button onclick="saveDB(true)" class="tap px-4 py-2.5 rounded-xl bg-[#20C997]/15 text-pos border border-[#20C997]/30 font-bold">Sincronizar Excel Ahora</button>
-        <button onclick="exportBackup()" class="tap px-4 py-2.5 rounded-xl bg-[#101722] border border-[#263244] font-bold">Descargar Respaldo JSON</button>
+        <button onclick="${hasBio ? 'disableBiometrics()' : 'setupBiometrics()'}" class="tap px-4 py-2.5 rounded-xl bg-[#20C997]/15 text-pos border border-[#20C997]/30 font-bold">
+          <i class="fa-solid fa-fingerprint mr-1"></i>${hasBio ? 'Desactivar Face ID' : 'Activar Face ID / Huella'}
+        </button>
+        <button onclick="saveDB(true)" class="tap px-4 py-2.5 rounded-xl bg-[#101722] border border-[#263244] font-bold">Sincronizar Excel</button>
+        <button onclick="exportBackup()" class="tap px-4 py-2.5 rounded-xl bg-[#101722] border border-[#263244] font-bold">Respaldo JSON</button>
       </div>
     </div>
   `;
@@ -606,6 +685,79 @@ async function setupPinPrompt() {
     document.getElementById('btnQuickLock').classList.toggle('hidden', !hasPin);
     render(); toast(hasPin ? 'PIN de 6 dígitos activado' : 'PIN desactivado');
   } else toast(res.error || 'Error configurando PIN', true);
+}
+
+// ==================== FACE ID / WEBAUTHN ====================
+function bufToB64(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))); }
+function b64ToBuf(b64) { return Uint8Array.from(atob(b64), c => c.charCodeAt(0)); }
+
+async function setupBiometrics() {
+  if (!hasPin) return toast('Primero activa tu PIN de 6 dígitos como respaldo', true);
+  if (!window.PublicKeyCredential) return toast('Tu navegador no soporta biometría WebAuthn', true);
+  try {
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    const userId = crypto.getRandomValues(new Uint8Array(16));
+    const cred = await navigator.credentials.create({
+      publicKey: {
+        challenge,
+        rp: { name: 'Finanzas Pro', id: window.location.hostname },
+        user: { id: userId, name: 'finanzas-pro', displayName: 'Usuario Finanzas Pro' },
+        pubKeyCredParams: [{ alg: -7, type: 'public-key' }, { alg: -257, type: 'public-key' }],
+        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' },
+        timeout: 60000
+      }
+    });
+    const res = await apiCall('POST', { action: 'register_bio' });
+    if (!res.ok || !res.bioKey) return toast('No se pudo registrar en Apps Script', true);
+    localStorage.setItem('FP2_BIO_CRED', bufToB64(cred.rawId));
+    localStorage.setItem('FP2_BIO_KEY', res.bioKey);
+    render();
+    toast('Face ID activado en este dispositivo');
+  } catch {
+    toast('Cancelado o no disponible en este dispositivo', true);
+  }
+}
+
+async function disableBiometrics() {
+  localStorage.removeItem('FP2_BIO_CRED');
+  localStorage.removeItem('FP2_BIO_KEY');
+  await apiCall('POST', { action: 'disable_bio' });
+  render();
+  toast('Face ID desactivado');
+}
+
+async function unlockWithBiometrics() {
+  const credB64 = localStorage.getItem('FP2_BIO_CRED');
+  const bioKey = localStorage.getItem('FP2_BIO_KEY');
+  const errEl = document.getElementById('pinError');
+  if (!credB64 || !bioKey) return;
+  try {
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    await navigator.credentials.get({
+      publicKey: {
+        challenge,
+        rpId: window.location.hostname,
+        allowCredentials: [{ id: b64ToBuf(credB64), type: 'public-key' }],
+        userVerification: 'required',
+        timeout: 60000
+      }
+    });
+    const res = await apiCall('POST', { action: 'verify_bio', bioKey });
+    if (res.ok && res.token) {
+      sessionToken = res.token;
+      sessionStorage.setItem('FP2_TOKEN', res.token);
+      errEl.classList.add('hidden');
+      document.getElementById('lockScreen').classList.add('hidden');
+      document.getElementById('lockScreen').classList.remove('flex');
+      loadCloudDB();
+    } else {
+      errEl.innerText = res.error || 'Usa tu PIN para entrar.';
+      errEl.classList.remove('hidden');
+    }
+  } catch {
+    errEl.innerText = 'Face ID cancelado. Intenta de nuevo o usa tu PIN.';
+    errEl.classList.remove('hidden');
+  }
 }
 
 // ==================== MODAL MOVIMIENTO & ACCIONES ====================
@@ -678,7 +830,6 @@ function quickNLP() {
   askQuack();
 }
 
-// Acciones rápidas secundarias
 function addBudget() { const c = prompt('Categoría:', 'Comida'), l = parseFloat(prompt('Límite mensual:', '2000')); if (c && l > 0) { db.presupuestos.push({ id: Date.now(), categoria: c, limite: l }); render(); saveDB(); } }
 function moveFE() { const v = parseFloat(prompt('Abonar (+) o retirar (-) del Fondo de Emergencia:', '500')); if (!isNaN(v)) { db.fondoEmergencia.saldo = Math.max(0, db.fondoEmergencia.saldo + v); render(); saveDB(); } }
 function addGoal() { const n = prompt('Nombre de la meta:'), o = parseFloat(prompt('Objetivo ($):', '10000')), a = parseFloat(prompt('Aporte por periodo ($):', '1000')); if (n && o > 0) { db.metas.push({ id: Date.now(), nombre: n, objetivo: o, ahorrado: 0, aporte: a || 500 }); render(); saveDB(); } }
@@ -707,10 +858,29 @@ function calcTools() {
 }
 function exportBackup() { const a = document.createElement('a'); a.href = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(db, null, 2)); a.download = 'finanzas_pro_2_backup.json'; a.click(); }
 
-// ==================== INICIALIZACIÓN ====================
+// ==================== EVENTOS, PWA Y RECONEXIÓN ====================
 window.addEventListener('click', resetIdleTimer);
 window.addEventListener('keydown', resetIdleTimer);
-document.addEventListener('visibilitychange', () => { if (document.hidden && hasPin) lockNow(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && hasPin) lockNow();
+  if (!document.hidden && navigator.onLine && getSyncQueue().length > 0) flushOfflineQueue(true);
+});
+
+window.addEventListener('online', () => {
+  if (getSyncQueue().length > 0) flushOfflineQueue(true);
+  else updateSyncBadge('ok', 'Conexión recuperada');
+});
+
+window.addEventListener('offline', () => {
+  updateSyncBadge('offline');
+  toast('Modo offline: tus cambios se guardarán localmente', true);
+});
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
 
 window.onload = async () => {
   renderNav();

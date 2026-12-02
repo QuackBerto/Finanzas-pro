@@ -25,19 +25,22 @@
     </div>
   </div>
 
-  <!-- PANTALLA DE BLOQUEO (PIN 6 DÍGITOS) -->
+  <!-- PANTALLA DE BLOQUEO (PIN 6 DÍGITOS + FACE ID) -->
   <div id="lockScreen" class="fixed inset-0 z-[70] bg-[#090D14]/98 backdrop-blur-xl hidden flex-col items-center justify-center p-6">
-    <div class="fp-card p-7 w-full max-w-xs text-center space-y-5 sheet-in">
+    <div class="fp-card p-7 w-full max-w-xs text-center space-y-4 sheet-in">
       <div class="w-14 h-14 mx-auto rounded-2xl bg-[#9B8AFB]/15 border border-[#9B8AFB]/30 text-vio flex items-center justify-center text-2xl">
         <i class="fa-solid fa-shield-halved"></i>
       </div>
       <div>
         <h2 class="text-lg font-extrabold">Finanzas Pro 2.0</h2>
-        <p class="text-xs text-muted mt-1">Ingresa tu PIN de 6 dígitos para desbloquear</p>
+        <p class="text-xs text-muted mt-1">Ingresa tu PIN de 6 dígitos o usa biometría</p>
       </div>
       <input type="password" inputmode="numeric" maxlength="6" id="pinUnlockInput" onkeydown="if(event.key==='Enter')unlockWithPin()" placeholder="••••••" class="fp-input w-full text-center tracking-[0.5em] font-black py-3">
       <p id="pinError" class="text-xs text-neg hidden"></p>
-      <button onclick="unlockWithPin()" class="tap w-full py-3 rounded-xl bg-vio text-[#090D14] font-extrabold text-sm">Desbloquear</button>
+      <button onclick="unlockWithPin()" class="tap w-full py-3 rounded-xl bg-vio text-[#090D14] font-extrabold text-sm">Desbloquear con PIN</button>
+      <button id="btnBioUnlock" onclick="unlockWithBiometrics()" class="hidden tap w-full py-3 rounded-xl bg-[#20C997]/15 text-pos border border-[#20C997]/30 font-extrabold text-sm flex items-center justify-center gap-2">
+        <i class="fa-solid fa-face-smile"></i><span>Desbloquear con Face ID</span>
+      </button>
     </div>
   </div>
 
@@ -126,7 +129,7 @@
     </div>
   </div>
 
-  <!-- MODAL DE MOVIMIENTO (6 TIPOS + MONTO RÁPIDO + CATEGORÍAS VISUALES) -->
+  <!-- MODAL DE MOVIMIENTO -->
   <div id="movModal" onclick="if(event.target===this)closeModal('movModal')" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-md hidden items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-[#101722] border border-[#263244] w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 pb-8 sm:pb-5 space-y-4 max-h-[92vh] overflow-y-auto sheet-in">
       <div class="flex justify-between items-center">
