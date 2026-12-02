@@ -6,6 +6,7 @@
   --green: #20C997;
   --red: #F16B75;
   --violet: #9B8AFB;
+  --amber: #F59E0B;
   --text-main: #F1F5F9;
   --text-sec: #8995A7;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -28,7 +29,7 @@ body {
 }
 
 .fp-header {
-  background: rgba(9, 13, 20, 0.92);
+  background: rgba(9, 13, 20, 0.94);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--border);

@@ -1,15 +1,17 @@
 // PEGA AQUÍ TU URL /exec DE GOOGLE APPS SCRIPT
-const API_URL = "https://script.google.com/macros/s/AKfycbzUHKQxZ0L_jKZSTMDchuGf94U6Zl20eFX0o8G2qNJLqRAcnX-v38ha8N4XmrJK8qs5/exec";
+const API_URL = "https://script.google.com/macros/s/TU_ID_AQUI/exec";
 
 const DESK_NAV = [
   { id: 'inicio', label: 'Inicio', icon: 'fa-house' },
   { id: 'movimientos', label: 'Movimientos y Calendario', icon: 'fa-right-left' },
-  { id: 'patrimonio', label: 'Cuentas, Deudas y Metas', icon: 'fa-wallet' },
+  { id: 'escanear', label: 'Escanear Ticket', icon: 'fa-camera' },
+  { id: 'cuentas', label: 'Cuentas y Deudas', icon: 'fa-wallet' },
+  { id: 'ahorro', label: 'Metas y Presupuestos', icon: 'fa-piggy-bank' },
   { id: 'suscripciones', label: 'Suscripciones', icon: 'fa-repeat' },
   { id: 'analisis', label: 'Análisis y Gráficas', icon: 'fa-chart-line' },
   { id: 'quack', label: 'Quack AI', icon: 'fa-wand-magic-sparkles' },
-  { id: 'mas', label: 'Herramientas', icon: 'fa-toolbox' },
-  { id: 'config', label: 'Configuración', icon: 'fa-gear' }
+  { id: 'herramientas', label: 'Herramientas', icon: 'fa-toolbox' },
+  { id: 'config', label: 'Ajustes', icon: 'fa-gear' }
 ];
 
 const CATS = [
@@ -21,7 +23,18 @@ const CATS = [
 
 function emptyDB() {
   return {
-    config: { frecuencia: 'quincenal', ingresoBase: 8000, diaPago: '15 y 30', moneda: '$', autoLockMin: 10, cuentaNominaId: 1 },
+    config: {
+      frecuencia: 'quincenal',
+      ingresoBase: 8000,
+      diaPago: '15 y 30',
+      moneda: '$',
+      autoLockMin: 10,
+      cuentaNominaId: 1,
+      autoDistribuir: true,
+      pctAhorro: 20,
+      pctPagos: 30,
+      pctGastos: 50
+    },
     atajos: [
       { id: 1, nombre: 'Comida', monto: 120, categoria: 'Comida', tipo: 'gasto' },
       { id: 2, nombre: 'Gasolina', monto: 200, categoria: 'Transporte', tipo: 'gasto' },
@@ -39,6 +52,7 @@ function emptyDB() {
     deudas: [],
     suscripciones: [],
     calendario: [],
+    sugerenciasOmitidas: [],
     herramientas: {
       compras: [],
       vehiculo: { nombre: 'Mi Vehículo', km: 0, registros: [] },
@@ -49,10 +63,13 @@ function emptyDB() {
 
 let db = normalizeDB(JSON.parse(localStorage.getItem('FP2_CACHE')) || emptyDB());
 let currentRoute = 'inicio';
-let patTab = 'cuentas';      // cuentas | deudas | suscripciones | ahorro | presupuestos
-let movTab = 'historial';    // historial | calendario
-let toolTab = 'auto';        // auto | mivida | calculadoras
+let movTab = 'historial';      // historial | calendario
+let cuentasTab = 'cuentas';    // cuentas | deudas
+let ahorroTab = 'metas';       // metas | presupuestos
+let toolTab = 'auto';          // auto | calculadoras | mivida
 let pendingAIAction = null;
+let scannedTicket = null;
+let activeRecurringSuggestion = null;
 let sessionToken = sessionStorage.getItem('FP2_TOKEN') || '';
 let hasPin = false, syncTimer = null, toastTimer = null, charts = {}, idleTimer = null;
 
@@ -69,6 +86,7 @@ function normalizeDB(d) {
   if (!Array.isArray(out.deudas)) out.deudas = [];
   if (!Array.isArray(out.suscripciones)) out.suscripciones = [];
   if (!Array.isArray(out.calendario)) out.calendario = [];
+  if (!Array.isArray(out.sugerenciasOmitidas)) out.sugerenciasOmitidas = [];
   out.fondoEmergencia = { ...base.fondoEmergencia, ...(d.fondoEmergencia || {}) };
   out.herramientas = { ...base.herramientas, ...(d.herramientas || {}) };
   out.herramientas.vehiculo = { ...base.herramientas.vehiculo, ...(out.herramientas.vehiculo || {}) };
@@ -83,14 +101,14 @@ function esc(s) { return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;'
 function toast(msg, isErr = false) {
   const t = document.getElementById('toast');
   document.getElementById('toastText').innerText = msg;
-  document.getElementById('toastIcon').className = isErr ? 'fa-solid fa-circle-exclamation text-neg' : 'fa-solid fa-circle-check text-pos';
+  document.getElementById('toastIcon').className = isErr ? 'fa-solid fa-triangle-exclamation text-amber-400' : 'fa-solid fa-circle-check text-pos';
   t.classList.remove('-translate-y-24', 'opacity-0');
   t.classList.add('translate-y-0', 'opacity-100');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.classList.add('-translate-y-24', 'opacity-0'); t.classList.remove('translate-y-0', 'opacity-100'); }, 2200);
+  toastTimer = setTimeout(() => { t.classList.add('-translate-y-24', 'opacity-0'); t.classList.remove('translate-y-0', 'opacity-100'); }, 2800);
 }
 
-// ==================== API, COLA OFFLINE Y GUARDADO RÁPIDO ====================
+// ==================== API, COLA OFFLINE Y AUTO-SYNC COMPLETO ====================
 const QUEUE_KEY = 'FP2_SYNC_QUEUE';
 let isFlushing = false;
 
@@ -104,16 +122,16 @@ function updateSyncBadge(mode, extra = '') {
   const pending = getSyncQueue().length;
   if (mode === 'saving') {
     dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
-    txt.innerText = extra || 'Guardando...';
+    txt.innerText = extra || 'Sincronizando Excel...';
   } else if (mode === 'queued') {
     dot.className = 'w-2 h-2 rounded-full bg-amber-400';
-    txt.innerText = 'Guardado local (enviando en 2s)...';
+    txt.innerText = 'Guardando en Excel...';
   } else if (mode === 'offline') {
     dot.className = 'w-2 h-2 rounded-full bg-vio';
     txt.innerText = pending > 0 ? `Offline (${pending} pendiente${pending > 1 ? 's' : ''})` : 'Sin conexión';
   } else {
     dot.className = 'w-2 h-2 rounded-full bg-pos';
-    txt.innerText = extra || 'Sincronizado';
+    txt.innerText = extra || 'Excel actualizado';
   }
 }
 
@@ -132,7 +150,7 @@ async function apiCall(method, paramsOrBody) {
   return r.json();
 }
 
-// Guardado ultra-rápido: responde 0ms en pantalla y agrupa cambios cada 2.5s
+// Guardado 100% automático: responde 0ms en pantalla, agrupa ráfagas de 2.5s y actualiza JSON + 7 hojas de Excel
 function saveDB(immediate = false) {
   db._updatedAt = Date.now();
   localStorage.setItem('FP2_CACHE', JSON.stringify(db));
@@ -143,7 +161,7 @@ function saveDB(immediate = false) {
   if (!navigator.onLine) { updateSyncBadge('offline'); return; }
   updateSyncBadge(immediate ? 'saving' : 'queued');
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => flushOfflineQueue(false), immediate ? 50 : 2500);
+  syncTimer = setTimeout(() => flushOfflineQueue(false), immediate ? 80 : 2500);
 }
 
 async function flushOfflineQueue(showNotice = false) {
@@ -159,8 +177,8 @@ async function flushOfflineQueue(showNotice = false) {
     if (res.ok) {
       setSyncQueue([]);
       setSheetLinks(res.sheetUrl);
-      updateSyncBadge('ok', 'Nube OK ' + (res.timestamp || ''));
-      if (showNotice) toast('Cambios subidos a la nube');
+      updateSyncBadge('ok', 'Excel OK ' + (res.timestamp || ''));
+      if (showNotice) toast('Cambios sincronizados en Google Sheets');
       isFlushing = false;
       return true;
     }
@@ -168,22 +186,6 @@ async function flushOfflineQueue(showNotice = false) {
   } catch { updateSyncBadge('offline'); }
   isFlushing = false;
   return false;
-}
-
-// Actualiza las 7 pestañas visuales de Google Sheets solo bajo demanda
-async function syncExcelTables() {
-  if (!navigator.onLine) return toast('Sin conexión a internet', true);
-  updateSyncBadge('saving', 'Actualizando tablas Excel...');
-  try {
-    const res = await apiCall('POST', { action: 'sync_tables', payload: JSON.stringify(db) });
-    if (res.locked) return showLock();
-    if (res.ok) {
-      setSyncQueue([]);
-      setSheetLinks(res.sheetUrl);
-      updateSyncBadge('ok', 'Excel OK ' + (res.timestamp || ''));
-      toast('Hojas de Google Sheets actualizadas');
-    } else toast(res.error || 'Error actualizando Excel', true);
-  } catch { toast('No se pudo conectar con Google Sheets', true); }
 }
 
 function setSheetLinks(url) {
@@ -214,6 +216,72 @@ async function loadCloudDB() {
   } catch { updateSyncBadge('offline'); render(); }
 }
 
+// ==================== INTELIGENCIA: ALERTAS >80% Y RECURRENTES ====================
+function getBudgetAlerts() {
+  const mes = hoy().slice(0, 7);
+  const alerts = [];
+  db.presupuestos.forEach(p => {
+    const gastado = db.movimientos
+      .filter(m => m.tipo === 'gasto' && m.categoria === p.categoria && (m.fecha || '').startsWith(mes))
+      .reduce((a, b) => a + Number(b.monto || 0), 0);
+    const pct = p.limite > 0 ? Math.round((gastado / p.limite) * 100) : 0;
+    if (pct >= 80) {
+      alerts.push({ categoria: p.categoria, gastado, limite: p.limite, pct, excedido: pct >= 100 });
+    }
+  });
+  return alerts.sort((a, b) => b.pct - a.pct);
+}
+
+function checkBudgetAlertForCategory(categoria) {
+  const alert = getBudgetAlerts().find(a => a.categoria === categoria);
+  if (!alert) return;
+  if (alert.excedido) {
+    toast(`Alerta: ${alert.categoria} superó tu presupuesto (${alert.pct}% — ${fmt(alert.gastado)}/${fmt(alert.limite)})`, true);
+  } else {
+    toast(`Aviso: ${alert.categoria} llegó al ${alert.pct}% de tu presupuesto (${fmt(alert.gastado)}/${fmt(alert.limite)})`, true);
+  }
+}
+
+function detectRecurringExpense(mov) {
+  if (!mov || mov.tipo !== 'gasto') return null;
+  const key = (mov.descripcion || '').trim().toLowerCase();
+  if (!key || key === mov.categoria.toLowerCase()) return null;
+  if (db.sugerenciasOmitidas.includes(key)) return null;
+
+  const yaExiste = db.suscripciones.some(s => (s.nombre || '').trim().toLowerCase() === key)
+    || db.calendario.some(c => (c.titulo || '').trim().toLowerCase() === key);
+  if (yaExiste) return null;
+
+  const matches = db.movimientos.filter(m =>
+    m.tipo === 'gasto' && (
+      (m.descripcion || '').trim().toLowerCase() === key ||
+      (m.categoria === mov.categoria && Math.abs(m.monto - mov.monto) <= mov.monto * 0.12 && (m.descripcion || '').toLowerCase().includes(key.slice(0, 5)))
+    )
+  );
+  if (matches.length >= 2) {
+    return { key, descripcion: mov.descripcion, monto: mov.monto, categoria: mov.categoria, veces: matches.length };
+  }
+  return null;
+}
+
+function aceptarSugerenciaRecurrente() {
+  if (!activeRecurringSuggestion) return;
+  const s = activeRecurringSuggestion;
+  const dia = 'Día ' + new Date().getDate();
+  db.suscripciones.push({ id: Date.now(), nombre: s.descripcion, monto: s.monto, frecuencia: 'mensual', proximaFecha: dia, activa: true });
+  db.calendario.push({ id: Date.now() + 1, titulo: s.descripcion, fecha: dia, monto: s.monto, tipo: 'suscripcion', pagado: false });
+  activeRecurringSuggestion = null;
+  saveDB(); render();
+  toast(`"${s.descripcion}" convertido en pago programado`);
+}
+
+function omitirSugerenciaRecurrente() {
+  if (!activeRecurringSuggestion) return;
+  db.sugerenciasOmitidas.push(activeRecurringSuggestion.key);
+  activeRecurringSuggestion = null;
+  saveDB(); render();
+}
+
 // ==================== SEGURIDAD (PIN + FACE ID) ====================
 function showLock() {
   const el = document.getElementById('lockScreen');
@@ -226,7 +294,7 @@ function showLock() {
 }
 
 function lockNow() {
-  if (!hasPin) return toast('Activa un PIN en Configuración primero', true);
+  if (!hasPin) return toast('Activa un PIN en Ajustes primero', true);
   sessionToken = ''; sessionStorage.removeItem('FP2_TOKEN');
   showLock();
 }
@@ -324,14 +392,20 @@ function getMetrics() {
   return { liq, deudas, ahorro, ingMes, gasMes, subsMes, disponible, patrimonio: liq - deudas, tasaAhorro };
 }
 
-// ==================== NAVEGACIÓN ====================
-function navigate(route, subTab = null) {
-  if (route === 'suscripciones') { currentRoute = 'patrimonio'; patTab = 'suscripciones'; }
-  else { currentRoute = route; if (subTab && route === 'patrimonio') patTab = subTab; }
-
+// ==================== NAVEGACIÓN (RUTAS INDEPENDIENTES) ====================
+function navigate(route) {
+  currentRoute = route;
   const titles = {
-    inicio: 'Inicio', movimientos: 'Movimientos y Calendario', patrimonio: 'Patrimonio',
-    analisis: 'Análisis y Gráficas', quack: 'Quack AI', mas: 'Más Herramientas', config: 'Configuración'
+    inicio: 'Inicio',
+    movimientos: 'Movimientos y Calendario',
+    escanear: 'Escanear Ticket',
+    cuentas: 'Cuentas y Deudas',
+    ahorro: 'Metas y Presupuestos',
+    suscripciones: 'Suscripciones',
+    analisis: 'Análisis y Gráficas',
+    quack: 'Quack AI',
+    herramientas: 'Herramientas',
+    config: 'Ajustes'
   };
   document.getElementById('pageTitle').innerText = titles[currentRoute] || 'Finanzas Pro';
   renderNav();
@@ -339,19 +413,21 @@ function navigate(route, subTab = null) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+function openMobileMenu() {
+  const d = document.getElementById('mobileMenu');
+  d.classList.remove('hidden'); d.classList.add('flex');
+}
+
 function renderNav() {
-  document.getElementById('deskNav').innerHTML = DESK_NAV.map(n => {
-    const isAct = (n.id === 'suscripciones' && currentRoute === 'patrimonio' && patTab === 'suscripciones')
-      || (n.id === 'patrimonio' && currentRoute === 'patrimonio' && patTab !== 'suscripciones')
-      || (n.id === currentRoute && n.id !== 'patrimonio');
-    return `<button onclick="navigate('${n.id}')" class="fp-nav-btn tap w-full flex items-center gap-3 px-3 py-2.5 text-left ${isAct ? 'active' : ''}">
+  document.getElementById('deskNav').innerHTML = DESK_NAV.map(n => `
+    <button onclick="navigate('${n.id}')" class="fp-nav-btn tap w-full flex items-center gap-3 px-3 py-2.5 text-left ${currentRoute === n.id ? 'active' : ''}">
       <i class="fa-solid ${n.icon} w-5 text-center"></i><span>${n.label}</span>
-    </button>`;
-  }).join('');
+    </button>
+  `).join('');
 
   document.querySelectorAll('.mob-btn').forEach(b => {
-    const isMas = ['mas', 'analisis', 'quack', 'config'].includes(currentRoute) && b.dataset.mob === 'mas';
-    const act = b.dataset.mob === currentRoute || isMas;
+    const isMore = !['inicio', 'movimientos', 'cuentas'].includes(currentRoute) && b.dataset.mob === 'mas';
+    const act = b.dataset.mob === currentRoute || isMore;
     b.className = `mob-btn tap flex flex-col items-center py-1 ${act ? 'text-vio font-bold' : 'text-muted'}`;
   });
 }
@@ -362,19 +438,28 @@ function render() {
   const root = document.getElementById('viewRoot');
   root.classList.remove('view-in'); void root.offsetWidth; root.classList.add('view-in');
   const views = {
-    inicio: renderInicio, movimientos: renderMovimientos, patrimonio: renderPatrimonio,
-    analisis: renderAnalisis, quack: renderQuackAI, mas: renderMas, config: renderConfig
+    inicio: renderInicio,
+    movimientos: renderMovimientos,
+    escanear: renderEscanearTicket,
+    cuentas: renderCuentasYDeudas,
+    ahorro: renderAhorroYPresupuestos,
+    suscripciones: renderSuscripciones,
+    analisis: renderAnalisis,
+    quack: renderQuackAI,
+    herramientas: renderHerramientas,
+    config: renderConfig
   };
   root.innerHTML = (views[currentRoute] || renderInicio)();
   if (currentRoute === 'analisis') mountAnalisisCharts();
 }
 
-// ==================== COMPONENTE: BARRA DE CAPTURA RÁPIDA EN LÍNEA ====================
+// ==================== BARRA DE CAPTURA RÁPIDA ====================
 function renderInlineQuickAdd() {
   return `
     <form onsubmit="event.preventDefault();saveInlineMov()" class="fp-card p-3 space-y-2 border-[#9B8AFB]/35">
       <div class="flex items-center justify-between">
-        <span class="text-[11px] font-extrabold uppercase text-vio"><i class="fa-solid fa-bolt mr-1"></i>Registro Rápido (escribe y presiona Enter)</span>
+        <span class="text-[11px] font-extrabold uppercase text-vio"><i class="fa-solid fa-bolt mr-1"></i>Registro Rápido (Enter para guardar)</span>
+        <button type="button" onclick="navigate('escanear')" class="text-[11px] text-pos font-bold"><i class="fa-solid fa-camera mr-1"></i>Escanear Ticket</button>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs">
         <select id="qType" class="fp-input px-2.5 py-2 font-bold">
@@ -401,19 +486,29 @@ function saveInlineMov() {
   const descripcion = document.getElementById('qDesc').value.trim() || categoria;
   if (monto <= 0) return toast('Ingresa un monto mayor a 0', true);
   registrarMovimientoDirecto({ tipo, monto, categoria, descripcion, cuentaId: db.cuentas[0].id });
-  document.getElementById('qAmt').value = '';
-  document.getElementById('qDesc').value = '';
-  document.getElementById('qAmt').focus();
+  const amtEl = document.getElementById('qAmt');
+  if (amtEl) { amtEl.value = ''; document.getElementById('qDesc').value = ''; amtEl.focus(); }
 }
 
-function registrarMovimientoDirecto({ tipo, monto, categoria, descripcion, cuentaId, fecha = hoy(), etiqueta = '' }) {
+function registrarMovimientoDirecto({ tipo, monto, categoria, descripcion, cuentaId, fecha = hoy(), etiqueta = '', silent = false }) {
   const acct = db.cuentas.find(c => c.id === Number(cuentaId)) || db.cuentas[0];
   if (tipo === 'gasto' || tipo === 'pago_deuda') acct.saldo = acct.tipo === 'credito' ? acct.saldo + monto : Math.max(0, acct.saldo - monto);
   else if (tipo === 'ingreso' || tipo === 'reembolso') acct.saldo += monto;
-  db.movimientos.unshift({ id: Date.now() + Math.floor(Math.random() * 999), fecha, tipo, categoria, descripcion, cuentaId: acct.id, cuentaNombre: acct.nombre, etiqueta, monto });
+  const nuevo = { id: Date.now() + Math.floor(Math.random() * 999), fecha, tipo, categoria, descripcion, cuentaId: acct.id, cuentaNombre: acct.nombre, etiqueta, monto };
+  db.movimientos.unshift(nuevo);
+
+  if (tipo === 'gasto') {
+    const sug = detectRecurringExpense(nuevo);
+    if (sug) activeRecurringSuggestion = sug;
+  }
+
   render();
   saveDB();
-  toast(`${tipo === 'ingreso' ? '+' : '-'}${fmt(monto)} (${descripcion})`);
+
+  if (!silent) {
+    toast(`${tipo === 'ingreso' ? '+' : '-'}${fmt(monto)} (${descripcion})`);
+    if (tipo === 'gasto') setTimeout(() => checkBudgetAlertForCategory(categoria), 900);
+  }
 }
 
 // ==================== 1. INICIO ====================
@@ -421,52 +516,88 @@ function renderInicio() {
   const m = getMetrics();
   const ultimos = db.movimientos.slice(0, 6);
   const nomAcct = db.cuentas.find(c => c.id === Number(db.config.cuentaNominaId)) || db.cuentas[0];
+  const alerts = getBudgetAlerts();
+  const freqLabel = db.config.frecuencia === 'semanal' ? 'Semana' : db.config.frecuencia === 'mensual' ? 'Mes' : 'Quincena';
+
+  const recBanner = activeRecurringSuggestion ? `
+    <div class="fp-card p-3.5 border border-[#9B8AFB]/50 bg-[#9B8AFB]/10 flex flex-wrap justify-between items-center gap-3 text-xs">
+      <div class="flex items-center gap-2.5">
+        <i class="fa-solid fa-repeat text-vio text-base"></i>
+        <div>
+          <p class="font-bold">Gasto recurrente detectado: "${esc(activeRecurringSuggestion.descripcion)}" (${fmt(activeRecurringSuggestion.monto)})</p>
+          <p class="text-muted text-[11px]">Lo has registrado ${activeRecurringSuggestion.veces} veces. ¿Quieres convertirlo en pago programado?</p>
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="aceptarSugerenciaRecurrente()" class="tap px-3 py-1.5 rounded-lg bg-vio text-[#090D14] font-black">Sí, programar</button>
+        <button onclick="omitirSugerenciaRecurrente()" class="tap px-3 py-1.5 rounded-lg bg-[#101722] border border-[#263244] font-bold">No</button>
+      </div>
+    </div>
+  ` : '';
+
+  const alertsBanner = alerts.length ? `
+    <div class="fp-card p-3.5 border border-[#F59E0B]/45 bg-[#F59E0B]/10 space-y-2 text-xs">
+      <div class="flex justify-between items-center">
+        <span class="font-extrabold text-amber-400"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Alertas de Presupuesto (+80%)</span>
+        <button onclick="ahorroTab='presupuestos';navigate('ahorro')" class="text-[11px] underline text-amber-300 font-bold">Ajustar</button>
+      </div>
+      <div class="space-y-1.5">
+        ${alerts.map(a => `
+          <div class="flex justify-between items-center">
+            <span><strong>${esc(a.categoria)}</strong>: ${fmt(a.gastado)} de ${fmt(a.limite)}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${a.excedido ? 'bg-[#F16B75]/20 text-neg' : 'bg-amber-400/20 text-amber-300'}">${a.pct}%</span>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  ` : '';
+
+  const pctA = Number(db.config.pctAhorro || 20);
+  const pctP = Number(db.config.pctPagos || 30);
+  const pctG = Number(db.config.pctGastos || 50);
 
   return `
-    <!-- TARJETA DE QUINCENA / INGRESO BASE AL FRENTE -->
+    ${alertsBanner}
+    ${recBanner}
+
+    <!-- TARJETA DE QUINCENA + DISTRIBUCIÓN AUTOMÁTICA -->
     <div class="fp-card p-4 border-l-4 border-l-[#20C997] space-y-3">
       <div class="flex flex-wrap justify-between items-center gap-3">
         <div>
-          <span class="text-[11px] uppercase font-bold text-pos"><i class="fa-solid fa-money-bill-wave mr-1"></i>Mi ${db.config.frecuencia === 'semanal' ? 'Semana' : db.config.frecuencia === 'mensual' ? 'Mes' : 'Quincena'}</span>
-          <p class="text-xl font-black mt-0.5">${fmt(db.config.ingresoBase)} <span class="text-xs font-normal text-muted">• Día ${esc(db.config.diaPago)} • Entra a ${esc(nomAcct?.nombre || 'Cuenta')}</span></p>
+          <span class="text-[11px] uppercase font-bold text-pos"><i class="fa-solid fa-money-bill-wave mr-1"></i>Mi ${freqLabel}</span>
+          <p class="text-xl font-black mt-0.5">${fmt(db.config.ingresoBase)} <span class="text-xs font-normal text-muted">• Día ${esc(db.config.diaPago)} • ${esc(nomAcct?.nombre || 'Cuenta')}</span></p>
+          ${db.config.autoDistribuir ? `<p class="text-[11px] text-muted mt-0.5">Auto-distribución: <strong class="text-pos">${pctA}% Ahorro</strong> (${fmt(db.config.ingresoBase*pctA/100)}) • <strong class="text-vio">${pctP}% Pagos</strong> (${fmt(db.config.ingresoBase*pctP/100)}) • <strong>${pctG}% Gastos</strong> (${fmt(db.config.ingresoBase*pctG/100)})</p>` : ''}
         </div>
         <div class="flex flex-wrap gap-2 text-xs">
           <button onclick="cobrarQuincena()" class="tap px-3.5 py-2 rounded-xl bg-pos text-[#090D14] font-black">
-            <i class="fa-solid fa-plus mr-1"></i>Cobrar ${db.config.frecuencia === 'semanal' ? 'Semana' : db.config.frecuencia === 'mensual' ? 'Mes' : 'Quincena'}
+            <i class="fa-solid fa-plus mr-1"></i>Cobrar ${freqLabel}
           </button>
           <button onclick="toggleQuincenaEdit()" class="tap px-3 py-2 rounded-xl bg-[#101722] border border-[#263244] font-bold">
-            <i class="fa-solid fa-pen mr-1"></i>Editar
+            <i class="fa-solid fa-sliders mr-1"></i>Configurar
           </button>
         </div>
       </div>
 
-      <!-- EDITOR EN LÍNEA DE QUINCENA -->
-      <form id="quincenaForm" onsubmit="event.preventDefault();saveQuincenaConfig()" class="hidden pt-3 border-t border-[#263244] grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-        <div>
-          <label class="text-[10px] text-muted block mb-1">Monto por pago ($)</label>
-          <input id="cfgIng" type="number" step="any" value="${db.config.ingresoBase}" class="fp-input w-full px-2.5 py-2">
+      <!-- CONFIGURADOR EN LÍNEA DE QUINCENA Y AUTO-DISTRIBUCIÓN -->
+      <form id="quincenaForm" onsubmit="event.preventDefault();saveQuincenaConfig()" class="hidden pt-3 border-t border-[#263244] space-y-3 text-xs">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div><label class="text-[10px] text-muted block mb-1">Monto por pago ($)</label><input id="cfgIng" type="number" step="any" value="${db.config.ingresoBase}" class="fp-input w-full px-2.5 py-2"></div>
+          <div><label class="text-[10px] text-muted block mb-1">Frecuencia</label><select id="cfgFreq" class="fp-input w-full px-2 py-2"><option value="quincenal" ${db.config.frecuencia==='quincenal'?'selected':''}>Quincenal</option><option value="semanal" ${db.config.frecuencia==='semanal'?'selected':''}>Semanal</option><option value="mensual" ${db.config.frecuencia==='mensual'?'selected':''}>Mensual</option></select></div>
+          <div><label class="text-[10px] text-muted block mb-1">Día(s) de pago</label><input id="cfgDia" type="text" value="${esc(db.config.diaPago)}" class="fp-input w-full px-2.5 py-2"></div>
+          <div><label class="text-[10px] text-muted block mb-1">Cuenta destino</label><select id="cfgCta" class="fp-input w-full px-2 py-2">${db.cuentas.map(c => `<option value="${c.id}" ${Number(db.config.cuentaNominaId)===c.id?'selected':''}>${esc(c.nombre)}</option>`).join('')}</select></div>
         </div>
-        <div>
-          <label class="text-[10px] text-muted block mb-1">Frecuencia</label>
-          <select id="cfgFreq" class="fp-input w-full px-2 py-2">
-            <option value="quincenal" ${db.config.frecuencia==='quincenal'?'selected':''}>Quincenal</option>
-            <option value="semanal" ${db.config.frecuencia==='semanal'?'selected':''}>Semanal</option>
-            <option value="mensual" ${db.config.frecuencia==='mensual'?'selected':''}>Mensual</option>
-          </select>
+        <div class="p-3 rounded-xl bg-[#101722] border border-[#263244] space-y-2">
+          <label class="flex items-center gap-2 font-bold cursor-pointer">
+            <input id="cfgAutoDist" type="checkbox" ${db.config.autoDistribuir ? 'checked' : ''} class="accent-[#20C997]">
+            <span>Distribuir automáticamente al cobrar (Ahorro + Pagos + Gastos = 100%)</span>
+          </label>
+          <div class="grid grid-cols-3 gap-2">
+            <div><label class="text-[10px] text-pos block mb-1">% Ahorro</label><input id="cfgPctA" type="number" min="0" max="100" value="${pctA}" class="fp-input w-full px-2.5 py-1.5"></div>
+            <div><label class="text-[10px] text-vio block mb-1">% Pagos Fijos</label><input id="cfgPctP" type="number" min="0" max="100" value="${pctP}" class="fp-input w-full px-2.5 py-1.5"></div>
+            <div><label class="text-[10px] text-muted block mb-1">% Gastos Libres</label><input id="cfgPctG" type="number" min="0" max="100" value="${pctG}" class="fp-input w-full px-2.5 py-1.5"></div>
+          </div>
         </div>
-        <div>
-          <label class="text-[10px] text-muted block mb-1">Día(s) de pago</label>
-          <input id="cfgDia" type="text" value="${esc(db.config.diaPago)}" placeholder="15 y 30" class="fp-input w-full px-2.5 py-2">
-        </div>
-        <div>
-          <label class="text-[10px] text-muted block mb-1">Cuenta destino</label>
-          <select id="cfgCta" class="fp-input w-full px-2 py-2">
-            ${db.cuentas.map(c => `<option value="${c.id}" ${Number(db.config.cuentaNominaId)===c.id?'selected':''}>${esc(c.nombre)}</option>`).join('')}
-          </select>
-        </div>
-        <div class="flex items-end">
-          <button type="submit" class="tap w-full py-2 rounded-xl bg-vio text-[#090D14] font-black">Guardar</button>
-        </div>
+        <button type="submit" class="tap px-4 py-2 rounded-xl bg-vio text-[#090D14] font-black">Guardar Configuración</button>
       </form>
     </div>
 
@@ -494,10 +625,9 @@ function renderInicio() {
       </form>
     </div>
 
-    <!-- BARRA DE REGISTRO RÁPIDO EN LÍNEA -->
     ${renderInlineQuickAdd()}
 
-    <!-- RESUMEN PRINCIPAL -->
+    <!-- RESUMEN -->
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
       <div class="fp-card p-4 border-l-4 border-l-[#9B8AFB]">
         <span class="text-[11px] uppercase font-bold text-muted">Disponible Real</span>
@@ -505,16 +635,16 @@ function renderInicio() {
         <span class="text-[10px] text-muted">Liquidez total: ${fmt(m.liq)}</span>
       </div>
       <div class="fp-card p-4">
-        <span class="text-[11px] uppercase font-bold text-muted">Ingresos / Gastos Mes</span>
+        <span class="text-[11px] uppercase font-bold text-muted">Mes Actual</span>
         <p class="text-lg font-black text-pos mt-1">+${fmt(m.ingMes)}</p>
         <p class="text-sm font-bold text-neg">-${fmt(m.gasMes)}</p>
       </div>
-      <div class="fp-card p-4 cursor-pointer tap" onclick="navigate('patrimonio','ahorro')">
-        <span class="text-[11px] uppercase font-bold text-muted">Ahorro Acumulado</span>
+      <div class="fp-card p-4 cursor-pointer tap" onclick="navigate('ahorro')">
+        <span class="text-[11px] uppercase font-bold text-muted">Ahorro y Apartados</span>
         <p class="text-2xl font-black text-vio mt-1">${fmt(m.ahorro)}</p>
-        <span class="text-[10px] text-muted">Metas + Apartados + Fondo</span>
+        <span class="text-[10px] text-muted">Metas + Pagos + Fondo</span>
       </div>
-      <div class="fp-card p-4 cursor-pointer tap" onclick="navigate('patrimonio','deudas')">
+      <div class="fp-card p-4 cursor-pointer tap" onclick="navigate('suscripciones')">
         <span class="text-[11px] uppercase font-bold text-muted">Deudas y Subs</span>
         <p class="text-2xl font-black text-neg mt-1">${fmt(m.deudas)}</p>
         <span class="text-[10px] text-muted">Subs/mes: ${fmt(m.subsMes)}</span>
@@ -525,10 +655,10 @@ function renderInicio() {
     <div class="fp-card p-4 space-y-2 text-xs">
       <div class="flex justify-between items-center">
         <h3 class="font-bold uppercase text-muted">Últimos Movimientos</h3>
-        <button onclick="navigate('movimientos')" class="text-vio font-bold">Ver historial completo</button>
+        <button onclick="navigate('movimientos')" class="text-vio font-bold">Ver historial</button>
       </div>
       <div class="divide-y divide-[#263244]">
-        ${ultimos.length ? buildMovRows(ultimos) : '<p class="text-muted py-5 text-center">Sin movimientos aún. Usa la barra de arriba o tus atajos.</p>'}
+        ${ultimos.length ? buildMovRows(ultimos) : '<p class="text-muted py-5 text-center">Sin movimientos aún.</p>'}
       </div>
     </div>
   `;
@@ -536,18 +666,60 @@ function renderInicio() {
 
 function toggleQuincenaEdit() { document.getElementById('quincenaForm').classList.toggle('hidden'); }
 function saveQuincenaConfig() {
+  const pA = parseFloat(document.getElementById('cfgPctA').value) || 0;
+  const pP = parseFloat(document.getElementById('cfgPctP').value) || 0;
+  const pG = parseFloat(document.getElementById('cfgPctG').value) || 0;
+  if (document.getElementById('cfgAutoDist').checked && Math.round(pA + pP + pG) !== 100) {
+    return toast('Los porcentajes deben sumar 100%', true);
+  }
   db.config.ingresoBase = parseFloat(document.getElementById('cfgIng').value) || 0;
   db.config.frecuencia = document.getElementById('cfgFreq').value;
   db.config.diaPago = document.getElementById('cfgDia').value.trim() || '15 y 30';
   db.config.cuentaNominaId = Number(document.getElementById('cfgCta').value);
-  saveDB(); render(); toast('Datos de quincena guardados');
+  db.config.autoDistribuir = document.getElementById('cfgAutoDist').checked;
+  db.config.pctAhorro = pA;
+  db.config.pctPagos = pP;
+  db.config.pctGastos = pG;
+  saveDB(); render(); toast('Configuración de quincena guardada');
 }
+
 function cobrarQuincena() {
   const m = Number(db.config.ingresoBase || 0);
   if (m <= 0) { toggleQuincenaEdit(); return toast('Primero configura cuánto ganas por quincena', true); }
   const label = db.config.frecuencia === 'semanal' ? 'Pago Semanal' : db.config.frecuencia === 'mensual' ? 'Pago Mensual' : 'Pago Quincenal';
-  registrarMovimientoDirecto({ tipo: 'ingreso', monto: m, categoria: 'Nómina', descripcion: label, cuentaId: db.config.cuentaNominaId || db.cuentas[0].id, etiqueta: 'nómina' });
+  const ctaId = db.config.cuentaNominaId || db.cuentas[0].id;
+
+  // 1. Deposita ingreso en cuenta
+  registrarMovimientoDirecto({ tipo: 'ingreso', monto: m, categoria: 'Nómina', descripcion: label, cuentaId: ctaId, etiqueta: 'nómina', silent: true });
+
+  // 2. Auto-distribución si está activada
+  if (db.config.autoDistribuir) {
+    const montoAhorro = Math.round(m * (Number(db.config.pctAhorro || 0) / 100));
+    const montoPagos = Math.round(m * (Number(db.config.pctPagos || 0) / 100));
+    const montoGastos = Math.max(0, m - montoAhorro - montoPagos);
+
+    if (montoAhorro > 0) {
+      if (db.metas.length > 0) {
+        db.metas[0].ahorrado = Math.min(db.metas[0].objetivo, Number(db.metas[0].ahorrado || 0) + montoAhorro);
+      } else {
+        db.fondoEmergencia.saldo = Number(db.fondoEmergencia.saldo || 0) + montoAhorro;
+      }
+    }
+    if (montoPagos > 0) {
+      let ap = db.apartados.find(a => a.nombre.toLowerCase().includes('pagos'));
+      if (!ap) {
+        ap = { id: Date.now() + 5, nombre: 'Pagos Fijos / Deudas', saldo: 0, meta: 0 };
+        db.apartados.push(ap);
+      }
+      ap.saldo = Number(ap.saldo || 0) + montoPagos;
+    }
+    render(); saveDB();
+    toast(`${label}: ${fmt(montoAhorro)} Ahorro • ${fmt(montoPagos)} Pagos • ${fmt(montoGastos)} Gastos`);
+  } else {
+    toast(`+${fmt(m)} (${label})`);
+  }
 }
+
 function toggleAtajoForm() { document.getElementById('atajoForm').classList.toggle('hidden'); }
 function addAtajo() {
   const nombre = document.getElementById('atNom').value.trim();
@@ -564,7 +736,113 @@ function usarAtajo(id) {
 }
 function borrarAtajo(id) { db.atajos = db.atajos.filter(x => x.id !== id); saveDB(); render(); }
 
-// ==================== 2. MOVIMIENTOS Y CALENDARIO ====================
+// ==================== 2. ESCANEAR TICKET CON CÁMARA (GEMINI VISION) ====================
+function renderEscanearTicket() {
+  return `
+    <div class="fp-card p-5 space-y-4 text-xs">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-[#20C997]/15 border border-[#20C997]/30 text-pos flex items-center justify-center text-lg">
+          <i class="fa-solid fa-camera"></i>
+        </div>
+        <div>
+          <h3 class="font-extrabold text-sm">Escanear Ticket con Cámara</h3>
+          <p class="text-muted">Toma foto de un recibo o sube una imagen; la IA detecta total, comercio y categoría para registrarlo en 1 clic.</p>
+        </div>
+      </div>
+
+      <label class="tap block w-full py-6 px-4 rounded-2xl border-2 border-dashed border-[#263244] hover:border-[#20C997] text-center cursor-pointer bg-[#101722]">
+        <i class="fa-solid fa-receipt text-3xl text-pos mb-2 block"></i>
+        <span class="font-extrabold text-sm block">Tocar para abrir Cámara o Galería</span>
+        <span class="text-[11px] text-muted">JPG / PNG • Se comprime automáticamente para subir rápido</span>
+        <input type="file" id="ticketFileInput" accept="image/*" capture="environment" onchange="handleTicketImage(event)" class="hidden">
+      </label>
+
+      <div id="ticketStatus" class="hidden p-3 rounded-xl bg-[#9B8AFB]/10 border border-[#9B8AFB]/30 text-vio font-bold text-center"></div>
+      <img id="ticketPreview" class="hidden max-h-56 mx-auto rounded-xl border border-[#263244] object-contain" alt="Vista previa">
+
+      <form id="ticketConfirmForm" onsubmit="event.preventDefault();confirmarTicketEscaneado()" class="${scannedTicket ? '' : 'hidden'} pt-3 border-t border-[#263244] space-y-3">
+        <h4 class="font-extrabold text-pos"><i class="fa-solid fa-check-double mr-1"></i>Confirma los datos detectados</h4>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div><label class="text-[10px] text-muted block mb-1">Total ($)</label><input id="tkAmt" type="number" step="any" value="${scannedTicket?.monto || ''}" required class="fp-input w-full px-3 py-2 font-black"></div>
+          <div class="sm:col-span-2"><label class="text-[10px] text-muted block mb-1">Comercio / Descripción</label><input id="tkDesc" type="text" value="${esc(scannedTicket?.descripcion || '')}" required class="fp-input w-full px-3 py-2"></div>
+          <div><label class="text-[10px] text-muted block mb-1">Categoría</label><select id="tkCat" class="fp-input w-full px-2.5 py-2">${CATS.map(c => `<option value="${c.n}" ${scannedTicket?.categoria===c.n?'selected':''}>${c.n}</option>`).join('')}</select></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="text-[10px] text-muted block mb-1">Fecha</label><input id="tkDate" type="date" value="${scannedTicket?.fecha || hoy()}" class="fp-input w-full px-3 py-2"></div>
+          <div><label class="text-[10px] text-muted block mb-1">Cuenta</label><select id="tkAcct" class="fp-input w-full px-2.5 py-2">${db.cuentas.map(c => `<option value="${c.id}">${esc(c.nombre)} (${fmt(c.saldo)})</option>`).join('')}</select></div>
+        </div>
+        <button type="submit" class="tap w-full py-3 rounded-xl bg-pos text-[#090D14] font-black text-sm">Guardar Gasto del Ticket</button>
+      </form>
+    </div>
+  `;
+}
+
+function handleTicketImage(ev) {
+  const file = ev.target.files && ev.target.files[0];
+  if (!file) return;
+  const status = document.getElementById('ticketStatus');
+  const preview = document.getElementById('ticketPreview');
+  status.classList.remove('hidden');
+  status.innerText = 'Procesando imagen y leyendo ticket con IA...';
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = async () => {
+      const maxDim = 1024;
+      let w = img.width, h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
+        else { w = Math.round(w * maxDim / h); h = maxDim; }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+      preview.src = dataUrl;
+      preview.classList.remove('hidden');
+
+      const base64 = dataUrl.split(',')[1];
+      try {
+        const res = await apiCall('POST', { action: 'scan_ticket', imageBase64: base64, mimeType: 'image/jpeg' });
+        if (res.ok && res.ticket) {
+          scannedTicket = res.ticket;
+          status.innerText = 'Ticket leído correctamente. Revisa y guarda abajo:';
+          document.getElementById('tkAmt').value = res.ticket.monto || '';
+          document.getElementById('tkDesc').value = res.ticket.descripcion || 'Compra con ticket';
+          document.getElementById('tkCat').value = CATS.some(c => c.n === res.ticket.categoria) ? res.ticket.categoria : 'Otros';
+          document.getElementById('tkDate').value = res.ticket.fecha || hoy();
+          document.getElementById('ticketConfirmForm').classList.remove('hidden');
+        } else if (res.sinKey) {
+          status.innerText = 'Falta configurar GEMINI_API_KEY en Google Apps Script (Propiedades del proyecto). Mientras tanto puedes llenar los datos aquí abajo:';
+          document.getElementById('ticketConfirmForm').classList.remove('hidden');
+        } else {
+          status.innerText = res.error || 'No se pudo leer automáticamente. Completa el monto abajo:';
+          document.getElementById('ticketConfirmForm').classList.remove('hidden');
+        }
+      } catch {
+        status.innerText = 'Error de conexión al escanear. Completa el monto manualmente abajo:';
+        document.getElementById('ticketConfirmForm').classList.remove('hidden');
+      }
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function confirmarTicketEscaneado() {
+  const monto = parseFloat(document.getElementById('tkAmt').value) || 0;
+  const descripcion = document.getElementById('tkDesc').value.trim() || 'Ticket';
+  const categoria = document.getElementById('tkCat').value;
+  const fecha = document.getElementById('tkDate').value || hoy();
+  const cuentaId = Number(document.getElementById('tkAcct').value);
+  if (monto <= 0) return toast('Ingresa un monto válido', true);
+  scannedTicket = null;
+  registrarMovimientoDirecto({ tipo: 'gasto', monto, categoria, descripcion, cuentaId, fecha, etiqueta: 'ticket' });
+  navigate('inicio');
+}
+
+// ==================== 3. MOVIMIENTOS Y CALENDARIO ====================
 function renderMovimientos() {
   const body = movTab === 'historial' ? `
     ${renderInlineQuickAdd()}
@@ -580,10 +858,10 @@ function renderMovimientos() {
     </div>
   ` : `
     <form onsubmit="event.preventDefault();addCalInline()" class="fp-card p-4 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-      <input id="calTit" type="text" placeholder="Concepto (ej. Luz, Renta)" required class="fp-input sm:col-span-2 px-3 py-2">
+      <input id="calTit" type="text" placeholder="Pago programado (ej. Luz)" required class="fp-input sm:col-span-2 px-3 py-2">
       <input id="calFec" type="text" placeholder="Fecha (ej. Día 15)" required class="fp-input px-3 py-2">
       <input id="calMon" type="number" step="any" placeholder="$ Monto" class="fp-input px-3 py-2">
-      <button type="submit" class="tap py-2 rounded-xl bg-vio text-[#090D14] font-black">+ Agregar</button>
+      <button type="submit" class="tap py-2 rounded-xl bg-vio text-[#090D14] font-black">+ Programar</button>
     </form>
     <div class="fp-card p-4 divide-y divide-[#263244] text-xs">
       ${db.calendario.length ? db.calendario.map(e => `
@@ -605,7 +883,7 @@ function renderMovimientos() {
   return `
     <div class="flex gap-2 text-xs">
       <button onclick="movTab='historial';render()" class="tap px-4 py-2 rounded-xl font-bold ${movTab==='historial'?'bg-vio text-[#090D14]':'bg-[#151E2B] text-muted border border-[#263244]'}">Historial (${db.movimientos.length})</button>
-      <button onclick="movTab='calendario';render()" class="tap px-4 py-2 rounded-xl font-bold ${movTab==='calendario'?'bg-vio text-[#090D14]':'bg-[#151E2B] text-muted border border-[#263244]'}">Calendario (${db.calendario.length})</button>
+      <button onclick="movTab='calendario';render()" class="tap px-4 py-2 rounded-xl font-bold ${movTab==='calendario'?'bg-vio text-[#090D14]':'bg-[#151E2B] text-muted border border-[#263244]'}">Pagos Programados (${db.calendario.length})</button>
     </div>
     ${body}
   `;
@@ -636,242 +914,226 @@ function filterMovList() {
   const res = db.movimientos.filter(m => (tp === 'all' || m.tipo === tp) && (!q || m.descripcion.toLowerCase().includes(q) || String(m.monto).includes(q) || (m.etiqueta || '').toLowerCase().includes(q)));
   document.getElementById('movListBox').innerHTML = buildMovRows(res);
 }
-
 function addCalInline() {
-  const titulo = document.getElementById('calTit').value.trim();
-  const fecha = document.getElementById('calFec').value.trim();
-  const monto = parseFloat(document.getElementById('calMon').value) || 0;
+  const titulo = document.getElementById('calTit').value.trim(), fecha = document.getElementById('calFec').value.trim(), monto = parseFloat(document.getElementById('calMon').value) || 0;
   if (!titulo) return;
   db.calendario.push({ id: Date.now(), titulo, fecha, monto, tipo: 'recordatorio', pagado: false });
-  saveDB(); render(); toast('Evento agregado');
+  saveDB(); render(); toast('Pago programado');
 }
 function toggleCal(id) { const e = db.calendario.find(x => x.id === id); if (e) { e.pagado = !e.pagado; saveDB(); render(); } }
 function delCal(id) { db.calendario = db.calendario.filter(x => x.id !== id); saveDB(); render(); }
 
-// ==================== 3. PATRIMONIO (CUENTAS, DEUDAS, SUSCRIPCIONES, AHORRO, PRESUPUESTOS) ====================
-function renderPatrimonio() {
-  const tabs = [
-    ['cuentas', 'Cuentas'], ['deudas', 'Deudas'], ['suscripciones', 'Suscripciones'],
-    ['ahorro', 'Metas y Ahorro'], ['presupuestos', 'Presupuestos']
-  ];
-  let content = '';
-
-  if (patTab === 'cuentas') {
-    content = `
-      <form onsubmit="event.preventDefault();addAccountInline()" class="fp-card p-4 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-        <input id="acNom" type="text" placeholder="Nombre (ej. Nu, BBVA, Efectivo)" required class="fp-input px-3 py-2">
-        <select id="acTip" class="fp-input px-2.5 py-2">
-          <option value="debito">Débito</option><option value="efectivo">Efectivo</option>
-          <option value="ahorro">Ahorro / Inversión</option><option value="credito">Tarjeta Crédito</option>
-        </select>
-        <input id="acSal" type="number" step="any" placeholder="$ Saldo actual" required class="fp-input px-3 py-2">
-        <button type="submit" class="tap py-2 rounded-xl bg-vio text-[#090D14] font-black">+ Agregar Cuenta</button>
-      </form>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-        ${db.cuentas.map(c => `
-          <div class="fp-card p-4 border-t-2 ${c.tipo==='credito'?'border-t-[#F16B75]':'border-t-[#20C997]'} space-y-2">
-            <div class="flex justify-between items-start">
-              <div><span class="text-[10px] uppercase text-muted font-bold">${esc(c.tipo)}</span><h4 class="font-extrabold text-sm">${esc(c.nombre)}</h4></div>
-              <div class="flex gap-1.5">
-                <button onclick="editAccountInline(${c.id})" class="tap w-7 h-7 rounded-lg bg-[#101722] border border-[#263244] text-muted hover:text-white" title="Editar saldo"><i class="fa-solid fa-pen"></i></button>
-                ${db.cuentas.length > 1 ? `<button onclick="delAccount(${c.id})" class="tap w-7 h-7 rounded-lg bg-[#101722] border border-[#263244] text-muted hover:text-neg" title="Eliminar"><i class="fa-solid fa-trash"></i></button>` : ''}
-              </div>
-            </div>
-            <p class="text-2xl font-black">${fmt(c.saldo)}</p>
-          </div>
-        `).join('')}
-      </div>
-    `;
-  } else if (patTab === 'deudas') {
-    const est = window._debtOrder || 'nieve';
-    const ord = [...db.deudas].sort((a, b) => est === 'nieve' ? a.saldoPendiente - b.saldoPendiente : b.tasa - a.tasa);
-    content = `
-      <form onsubmit="event.preventDefault();addDebtInline()" class="fp-card p-4 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-        <input id="dbAcr" type="text" placeholder="Acreedor (ej. Mercado Libre)" required class="fp-input px-3 py-2">
-        <input id="dbSal" type="number" step="any" placeholder="$ Saldo pendiente" required class="fp-input px-3 py-2">
-        <input id="dbMin" type="number" step="any" placeholder="$ Pago quincenal/mín" required class="fp-input px-3 py-2">
-        <input id="dbTas" type="number" step="any" placeholder="% Tasa anual (0 si MSI)" class="fp-input px-3 py-2">
-        <button type="submit" class="tap py-2 rounded-xl bg-neg text-[#090D14] font-black">+ Agregar Deuda</button>
-      </form>
-      <div class="flex justify-between items-center text-xs">
-        <span class="text-muted">Estrategia de pago:</span>
-        <select onchange="window._debtOrder=this.value;render()" class="fp-input px-3 py-1.5 text-xs">
-          <option value="nieve" ${est==='nieve'?'selected':''}>Bola de Nieve (menor saldo primero)</option>
-          <option value="avalancha" ${est==='avalancha'?'selected':''}>Avalancha (mayor tasa primero)</option>
-        </select>
-      </div>
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-        ${ord.length ? ord.map((d, i) => `
-          <div class="fp-card p-4 space-y-2.5">
-            <div class="flex justify-between items-center">
-              <strong class="text-sm">#${i+1} ${esc(d.acreedor)}</strong>
-              <div class="flex items-center gap-2">
-                <span class="text-neg font-bold">${d.tasa || 0}%</span>
-                <button onclick="delDebt(${d.id})" class="tap text-muted hover:text-neg"><i class="fa-solid fa-trash"></i></button>
-              </div>
-            </div>
-            <div class="flex justify-between text-muted">
-              <span>Pendiente: <strong class="text-white text-base">${fmt(d.saldoPendiente)}</strong></span>
-              <span>Pago mín: ${fmt(d.pagoMinimo)}</span>
-            </div>
-            <div class="flex gap-2">
-              <input id="payAmt-${d.id}" type="number" step="any" value="${d.pagoMinimo}" class="fp-input w-28 px-2.5 py-1.5">
-              <button onclick="payDebtInline(${d.id})" class="tap flex-1 py-1.5 rounded-lg bg-[#F16B75]/15 text-neg border border-[#F16B75]/30 font-bold">Abonar a Deuda</button>
+// ==================== 4. CUENTAS Y DEUDAS (PÁGINA PROPIA) ====================
+function renderCuentasYDeudas() {
+  const est = window._debtOrder || 'nieve';
+  const ord = [...db.deudas].sort((a, b) => est === 'nieve' ? a.saldoPendiente - b.saldoPendiente : b.tasa - a.tasa);
+  const body = cuentasTab === 'cuentas' ? `
+    <form onsubmit="event.preventDefault();addAccountInline()" class="fp-card p-4 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+      <input id="acNom" type="text" placeholder="Nombre (ej. Nu, BBVA, Efectivo)" required class="fp-input px-3 py-2">
+      <select id="acTip" class="fp-input px-2.5 py-2"><option value="debito">Débito</option><option value="efectivo">Efectivo</option><option value="ahorro">Ahorro / Inversión</option><option value="credito">Tarjeta Crédito</option></select>
+      <input id="acSal" type="number" step="any" placeholder="$ Saldo actual" required class="fp-input px-3 py-2">
+      <button type="submit" class="tap py-2 rounded-xl bg-vio text-[#090D14] font-black">+ Agregar Cuenta</button>
+    </form>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+      ${db.cuentas.map(c => `
+        <div class="fp-card p-4 border-t-2 ${c.tipo==='credito'?'border-t-[#F16B75]':'border-t-[#20C997]'} space-y-2">
+          <div class="flex justify-between items-start">
+            <div><span class="text-[10px] uppercase text-muted font-bold">${esc(c.tipo)}</span><h4 class="font-extrabold text-sm">${esc(c.nombre)}</h4></div>
+            <div class="flex gap-1.5">
+              <button onclick="editAccountInline(${c.id})" class="tap w-7 h-7 rounded-lg bg-[#101722] border border-[#263244] text-muted hover:text-white" title="Editar saldo"><i class="fa-solid fa-pen"></i></button>
+              ${db.cuentas.length > 1 ? `<button onclick="delAccount(${c.id})" class="tap w-7 h-7 rounded-lg bg-[#101722] border border-[#263244] text-muted hover:text-neg" title="Eliminar"><i class="fa-solid fa-trash"></i></button>` : ''}
             </div>
           </div>
-        `).join('') : '<p class="text-muted text-center py-6 col-span-2 fp-card">No tienes deudas registradas.</p>'}
-      </div>
-    `;
-  } else if (patTab === 'suscripciones') {
-    const totalMes = db.suscripciones.filter(s => s.activa).reduce((a, s) => a + (s.frecuencia === 'anual' ? s.monto / 12 : s.monto), 0);
-    content = `
-      <form onsubmit="event.preventDefault();addSubInline()" class="fp-card p-4 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-        <input id="subNom" type="text" placeholder="Nombre (ej. Spotify, PS Plus)" required class="fp-input px-3 py-2">
-        <input id="subMon" type="number" step="any" placeholder="$ Monto" required class="fp-input px-3 py-2">
-        <select id="subFreq" class="fp-input px-2.5 py-2"><option value="mensual">Mensual</option><option value="anual">Anual</option></select>
-        <input id="subDia" type="text" placeholder="Día cobro (ej. Día 15)" class="fp-input px-3 py-2">
-        <button type="submit" class="tap py-2 rounded-xl bg-vio text-[#090D14] font-black">+ Suscripción</button>
-      </form>
-      <div class="fp-card p-4 space-y-3 text-xs">
-        <div class="flex justify-between items-center">
-          <span class="font-bold uppercase text-muted">Suscripciones Activas</span>
-          <span class="text-vio font-black">Total mensual aprox: ${fmt(totalMes)}</span>
+          <p class="text-2xl font-black">${fmt(c.saldo)}</p>
         </div>
-        <div class="divide-y divide-[#263244]">
-          ${db.suscripciones.length ? db.suscripciones.map(s => `
-            <div class="py-2.5 flex justify-between items-center gap-2 ${s.activa ? '' : 'opacity-50'}">
-              <div>
-                <strong class="text-sm">${esc(s.nombre)}</strong>
-                <span class="block text-[10px] text-muted">${esc(s.frecuencia)} • ${esc(s.proximaFecha || 'Sin fecha')}</span>
-              </div>
-              <div class="flex items-center gap-2">
-                <strong class="text-vio text-sm">${fmt(s.monto)}</strong>
-                <button onclick="toggleSub(${s.id})" class="tap px-2 py-1 rounded-lg bg-[#101722] border border-[#263244] font-bold">${s.activa ? 'Pausar' : 'Activar'}</button>
-                <button onclick="delSub(${s.id})" class="tap text-muted hover:text-neg px-1"><i class="fa-solid fa-trash"></i></button>
-              </div>
-            </div>
-          `).join('') : '<p class="text-muted text-center py-6">Sin suscripciones registradas. Agrega arriba con Enter.</p>'}
-        </div>
-      </div>
-    `;
-  } else if (patTab === 'ahorro') {
-    const feMeta = Math.max(6000, db.config.ingresoBase * 2 * (db.fondoEmergencia.mesesMeta || 3));
-    const fePct = Math.min(100, Math.round((db.fondoEmergencia.saldo / feMeta) * 100));
-    content = `
-      <div class="fp-card p-4 border-l-4 border-l-[#20C997] flex flex-wrap justify-between items-center gap-3 text-xs">
-        <div class="flex-1 min-w-[200px] space-y-1.5">
-          <span class="font-bold uppercase text-pos">Fondo de Emergencia</span>
-          <p class="text-xl font-black">${fmt(db.fondoEmergencia.saldo)} <span class="text-xs font-normal text-muted">/ ${fmt(feMeta)} (${fePct}%)</span></p>
-          <div class="w-full bg-[#101722] h-2 rounded-full"><div class="bg-pos h-2 rounded-full" style="width:${fePct}%"></div></div>
-        </div>
-        <div class="flex gap-2">
-          <input id="feAmt" type="number" step="any" placeholder="$ Monto" class="fp-input w-24 px-2.5 py-2">
-          <button onclick="moveFEInline(1)" class="tap px-3 py-2 rounded-xl bg-pos text-[#090D14] font-black">+</button>
-          <button onclick="moveFEInline(-1)" class="tap px-3 py-2 rounded-xl bg-[#F16B75]/15 text-neg font-black">-</button>
-        </div>
-      </div>
-
-      <form onsubmit="event.preventDefault();addGoalInline()" class="fp-card p-4 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-        <input id="glNom" type="text" placeholder="Nueva Meta (ej. Viaje, Carro)" required class="fp-input px-3 py-2">
-        <input id="glObj" type="number" step="any" placeholder="$ Objetivo total" required class="fp-input px-3 py-2">
-        <input id="glApo" type="number" step="any" placeholder="$ Aporte quincenal" required class="fp-input px-3 py-2">
-        <button type="submit" class="tap py-2 rounded-xl bg-vio text-[#090D14] font-black">+ Crear Meta</button>
-      </form>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-        ${db.metas.map(m => {
-          const pct = Math.min(100, Math.round((m.ahorrado / m.objetivo) * 100));
-          return `<div class="fp-card p-4 space-y-2.5">
-            <div class="flex justify-between items-center">
-              <strong class="text-sm">${esc(m.nombre)}</strong>
-              <div class="flex items-center gap-2"><strong class="text-pos">${pct}%</strong><button onclick="delGoal(${m.id})" class="tap text-muted hover:text-neg"><i class="fa-solid fa-trash"></i></button></div>
-            </div>
-            <div class="w-full bg-[#101722] h-2 rounded-full"><div class="bg-pos h-2 rounded-full" style="width:${pct}%"></div></div>
-            <div class="flex justify-between items-center">
-              <span class="text-muted">${fmt(m.ahorrado)} / ${fmt(m.objetivo)}</span>
-              <button onclick="abonarMeta(${m.id},${m.aporte})" class="tap px-3 py-1 rounded-lg bg-[#20C997]/15 text-pos font-bold">+${fmt(m.aporte)}</button>
-            </div>
-          </div>`;
-        }).join('')}
-      </div>
-
-      <form onsubmit="event.preventDefault();addBucketInline()" class="fp-card p-4 grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-        <input id="bkNom" type="text" placeholder="Nuevo Apartado (ej. Servicios)" required class="fp-input px-3 py-2">
-        <input id="bkSal" type="number" step="any" placeholder="$ Saldo inicial" class="fp-input px-3 py-2">
-        <button type="submit" class="tap py-2 rounded-xl bg-[#101722] border border-[#263244] font-black">+ Agregar Apartado</button>
-      </form>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-        ${db.apartados.map(a => `
-          <div class="fp-card p-3.5 flex justify-between items-center">
-            <div><span class="text-[10px] text-vio font-bold uppercase block">Apartado</span><strong>${esc(a.nombre)}</strong><p class="text-base font-black text-vio mt-0.5">${fmt(a.saldo)}</p></div>
-            <div class="flex flex-col gap-1">
-              <button onclick="abonarApartado(${a.id},200)" class="tap px-2 py-1 rounded bg-[#20C997]/15 text-pos font-bold">+$200</button>
-              <button onclick="delBucket(${a.id})" class="tap px-2 py-1 rounded bg-[#101722] text-muted hover:text-neg">Borrar</button>
-            </div>
+      `).join('')}
+    </div>
+  ` : `
+    <form onsubmit="event.preventDefault();addDebtInline()" class="fp-card p-4 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+      <input id="dbAcr" type="text" placeholder="Acreedor (ej. Mercado Libre)" required class="fp-input px-3 py-2">
+      <input id="dbSal" type="number" step="any" placeholder="$ Saldo pendiente" required class="fp-input px-3 py-2">
+      <input id="dbMin" type="number" step="any" placeholder="$ Pago quincenal/mín" required class="fp-input px-3 py-2">
+      <input id="dbTas" type="number" step="any" placeholder="% Tasa anual (0 si MSI)" class="fp-input px-3 py-2">
+      <button type="submit" class="tap py-2 rounded-xl bg-neg text-[#090D14] font-black">+ Agregar Deuda</button>
+    </form>
+    <div class="flex justify-between items-center text-xs">
+      <span class="text-muted">Estrategia:</span>
+      <select onchange="window._debtOrder=this.value;render()" class="fp-input px-3 py-1.5 text-xs">
+        <option value="nieve" ${est==='nieve'?'selected':''}>Bola de Nieve (menor saldo)</option>
+        <option value="avalancha" ${est==='avalancha'?'selected':''}>Avalancha (mayor tasa)</option>
+      </select>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+      ${ord.length ? ord.map((d, i) => `
+        <div class="fp-card p-4 space-y-2.5">
+          <div class="flex justify-between items-center"><strong class="text-sm">#${i+1} ${esc(d.acreedor)}</strong><div class="flex items-center gap-2"><span class="text-neg font-bold">${d.tasa || 0}%</span><button onclick="delDebt(${d.id})" class="tap text-muted hover:text-neg"><i class="fa-solid fa-trash"></i></button></div></div>
+          <div class="flex justify-between text-muted"><span>Pendiente: <strong class="text-white text-base">${fmt(d.saldoPendiente)}</strong></span><span>Mín: ${fmt(d.pagoMinimo)}</span></div>
+          <div class="flex gap-2">
+            <input id="payAmt-${d.id}" type="number" step="any" value="${d.pagoMinimo}" class="fp-input w-28 px-2.5 py-1.5">
+            <button onclick="payDebtInline(${d.id})" class="tap flex-1 py-1.5 rounded-lg bg-[#F16B75]/15 text-neg border border-[#F16B75]/30 font-bold">Abonar</button>
           </div>
-        `).join('')}
-      </div>
-    `;
-  } else {
-    content = `
-      <form onsubmit="event.preventDefault();addBudgetInline()" class="fp-card p-4 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-        <select id="bgCat" class="fp-input px-3 py-2">${CATS.map(c => `<option value="${c.n}">${c.n}</option>`).join('')}</select>
-        <input id="bgLim" type="number" step="any" placeholder="$ Límite mensual" required class="fp-input px-3 py-2">
-        <button type="submit" class="tap py-2 rounded-xl bg-pos text-[#090D14] font-black">+ Fijar Presupuesto</button>
-      </form>
-      <div class="fp-card p-4 space-y-3 text-xs">
-        ${db.presupuestos.length ? db.presupuestos.map(p => {
-          const mes = hoy().slice(0, 7);
-          const g = db.movimientos.filter(x => x.tipo === 'gasto' && x.categoria === p.categoria && (x.fecha || '').startsWith(mes)).reduce((a, b) => a + b.monto, 0);
-          const pct = Math.min(100, Math.round((g / p.limite) * 100));
-          return `<div>
-            <div class="flex justify-between mb-1">
-              <strong>${esc(p.categoria)}</strong>
-              <div class="flex items-center gap-2"><span>${fmt(g)} / ${fmt(p.limite)} (${pct}%)</span><button onclick="delBudget(${p.id})" class="text-muted hover:text-neg"><i class="fa-solid fa-trash"></i></button></div>
-            </div>
-            <div class="w-full bg-[#101722] h-2 rounded-full"><div class="${pct>=80?'bg-neg':'bg-pos'} h-2 rounded-full" style="width:${pct}%"></div></div>
-          </div>`;
-        }).join('') : '<p class="text-muted text-center py-5">Sin presupuestos fijados.</p>'}
-      </div>
-    `;
-  }
+        </div>
+      `).join('') : '<p class="text-muted text-center py-6 col-span-2 fp-card">Sin deudas registradas.</p>'}
+    </div>
+  `;
 
   return `
-    <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1 text-xs">
-      ${tabs.map(([id, lb]) => `<button onclick="patTab='${id}';render()" class="tap px-3.5 py-2 rounded-xl font-bold shrink-0 ${patTab===id?'bg-vio text-[#090D14]':'bg-[#151E2B] text-muted border border-[#263244]'}">${lb}</button>`).join('')}
+    <div class="flex gap-2 text-xs">
+      <button onclick="cuentasTab='cuentas';render()" class="tap px-4 py-2 rounded-xl font-bold ${cuentasTab==='cuentas'?'bg-vio text-[#090D14]':'bg-[#151E2B] text-muted border border-[#263244]'}">Cuentas (${db.cuentas.length})</button>
+      <button onclick="cuentasTab='deudas';render()" class="tap px-4 py-2 rounded-xl font-bold ${cuentasTab==='deudas'?'bg-vio text-[#090D14]':'bg-[#151E2B] text-muted border border-[#263244]'}">Deudas (${db.deudas.length})</button>
     </div>
-    ${content}
+    ${body}
   `;
 }
 
-// Acciones inline de Patrimonio
+// ==================== 5. METAS Y PRESUPUESTOS (PÁGINA PROPIA) ====================
+function renderAhorroYPresupuestos() {
+  const feMeta = Math.max(6000, db.config.ingresoBase * 2 * (db.fondoEmergencia.mesesMeta || 3));
+  const fePct = Math.min(100, Math.round((db.fondoEmergencia.saldo / feMeta) * 100));
+
+  const body = ahorroTab === 'metas' ? `
+    <div class="fp-card p-4 border-l-4 border-l-[#20C997] flex flex-wrap justify-between items-center gap-3 text-xs">
+      <div class="flex-1 min-w-[200px] space-y-1.5">
+        <span class="font-bold uppercase text-pos">Fondo de Emergencia</span>
+        <p class="text-xl font-black">${fmt(db.fondoEmergencia.saldo)} <span class="text-xs font-normal text-muted">/ ${fmt(feMeta)} (${fePct}%)</span></p>
+        <div class="w-full bg-[#101722] h-2 rounded-full"><div class="bg-pos h-2 rounded-full" style="width:${fePct}%"></div></div>
+      </div>
+      <div class="flex gap-2">
+        <input id="feAmt" type="number" step="any" placeholder="$ Monto" class="fp-input w-24 px-2.5 py-2">
+        <button onclick="moveFEInline(1)" class="tap px-3 py-2 rounded-xl bg-pos text-[#090D14] font-black">+</button>
+        <button onclick="moveFEInline(-1)" class="tap px-3 py-2 rounded-xl bg-[#F16B75]/15 text-neg font-black">-</button>
+      </div>
+    </div>
+
+    <form onsubmit="event.preventDefault();addGoalInline()" class="fp-card p-4 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+      <input id="glNom" type="text" placeholder="Nueva Meta (ej. Viaje, Carro)" required class="fp-input px-3 py-2">
+      <input id="glObj" type="number" step="any" placeholder="$ Objetivo total" required class="fp-input px-3 py-2">
+      <input id="glApo" type="number" step="any" placeholder="$ Aporte quincenal" required class="fp-input px-3 py-2">
+      <button type="submit" class="tap py-2 rounded-xl bg-vio text-[#090D14] font-black">+ Crear Meta</button>
+    </form>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+      ${db.metas.map(m => {
+        const pct = Math.min(100, Math.round((m.ahorrado / m.objetivo) * 100));
+        return `<div class="fp-card p-4 space-y-2.5">
+          <div class="flex justify-between items-center"><strong class="text-sm">${esc(m.nombre)}</strong><div class="flex items-center gap-2"><strong class="text-pos">${pct}%</strong><button onclick="delGoal(${m.id})" class="tap text-muted hover:text-neg"><i class="fa-solid fa-trash"></i></button></div></div>
+          <div class="w-full bg-[#101722] h-2 rounded-full"><div class="bg-pos h-2 rounded-full" style="width:${pct}%"></div></div>
+          <div class="flex justify-between items-center"><span class="text-muted">${fmt(m.ahorrado)} / ${fmt(m.objetivo)}</span><button onclick="abonarMeta(${m.id},${m.aporte})" class="tap px-3 py-1 rounded-lg bg-[#20C997]/15 text-pos font-bold">+${fmt(m.aporte)}</button></div>
+        </div>`;
+      }).join('')}
+    </div>
+
+    <form onsubmit="event.preventDefault();addBucketInline()" class="fp-card p-4 grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+      <input id="bkNom" type="text" placeholder="Nuevo Apartado (ej. Servicios)" required class="fp-input px-3 py-2">
+      <input id="bkSal" type="number" step="any" placeholder="$ Saldo inicial" class="fp-input px-3 py-2">
+      <button type="submit" class="tap py-2 rounded-xl bg-[#101722] border border-[#263244] font-black">+ Apartado</button>
+    </form>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+      ${db.apartados.map(a => `
+        <div class="fp-card p-3.5 flex justify-between items-center">
+          <div><span class="text-[10px] text-vio font-bold uppercase block">Apartado</span><strong>${esc(a.nombre)}</strong><p class="text-base font-black text-vio mt-0.5">${fmt(a.saldo)}</p></div>
+          <div class="flex flex-col gap-1">
+            <button onclick="abonarApartado(${a.id},200)" class="tap px-2 py-1 rounded bg-[#20C997]/15 text-pos font-bold">+$200</button>
+            <button onclick="delBucket(${a.id})" class="tap px-2 py-1 rounded bg-[#101722] text-muted hover:text-neg">Borrar</button>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  ` : `
+    <form onsubmit="event.preventDefault();addBudgetInline()" class="fp-card p-4 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+      <select id="bgCat" class="fp-input px-3 py-2">${CATS.map(c => `<option value="${c.n}">${c.n}</option>`).join('')}</select>
+      <input id="bgLim" type="number" step="any" placeholder="$ Límite mensual" required class="fp-input px-3 py-2">
+      <button type="submit" class="tap py-2 rounded-xl bg-pos text-[#090D14] font-black">+ Fijar Presupuesto</button>
+    </form>
+    <div class="fp-card p-4 space-y-3 text-xs">
+      <p class="text-muted text-[11px]">Cuando una categoría llega al <strong>80%</strong> o más, se genera automáticamente una alerta en Inicio.</p>
+      ${db.presupuestos.length ? db.presupuestos.map(p => {
+        const mes = hoy().slice(0, 7);
+        const g = db.movimientos.filter(x => x.tipo === 'gasto' && x.categoria === p.categoria && (x.fecha || '').startsWith(mes)).reduce((a, b) => a + b.monto, 0);
+        const pct = Math.min(100, Math.round((g / p.limite) * 100));
+        const realPct = p.limite > 0 ? Math.round((g / p.limite) * 100) : 0;
+        return `<div>
+          <div class="flex justify-between mb-1">
+            <strong>${esc(p.categoria)} ${realPct >= 80 ? '<span class="text-amber-400 ml-1">⚠️</span>' : ''}</strong>
+            <div class="flex items-center gap-2"><span>${fmt(g)} / ${fmt(p.limite)} (${realPct}%)</span><button onclick="delBudget(${p.id})" class="text-muted hover:text-neg"><i class="fa-solid fa-trash"></i></button></div>
+          </div>
+          <div class="w-full bg-[#101722] h-2 rounded-full"><div class="${realPct>=100?'bg-neg':realPct>=80?'bg-amber-400':'bg-pos'} h-2 rounded-full" style="width:${pct}%"></div></div>
+        </div>`;
+      }).join('') : '<p class="text-muted text-center py-5">Sin presupuestos fijados.</p>'}
+    </div>
+  `;
+
+  return `
+    <div class="flex gap-2 text-xs">
+      <button onclick="ahorroTab='metas';render()" class="tap px-4 py-2 rounded-xl font-bold ${ahorroTab==='metas'?'bg-vio text-[#090D14]':'bg-[#151E2B] text-muted border border-[#263244]'}">Metas y Apartados</button>
+      <button onclick="ahorroTab='presupuestos';render()" class="tap px-4 py-2 rounded-xl font-bold ${ahorroTab==='presupuestos'?'bg-vio text-[#090D14]':'bg-[#151E2B] text-muted border border-[#263244]'}">Presupuestos (${db.presupuestos.length})</button>
+    </div>
+    ${body}
+  `;
+}
+
+// ==================== 6. SUSCRIPCIONES (PÁGINA PROPIA DEDICADA) ====================
+function renderSuscripciones() {
+  const totalMes = db.suscripciones.filter(s => s.activa).reduce((a, s) => a + (s.frecuencia === 'anual' ? s.monto / 12 : s.monto), 0);
+  const totalAnio = totalMes * 12;
+  return `
+    <div class="grid grid-cols-2 gap-3 text-xs">
+      <div class="fp-card p-4 border-l-4 border-l-[#9B8AFB]"><span class="text-muted uppercase font-bold text-[10px]">Gasto Mensual en Subs</span><p class="text-2xl font-black text-vio mt-1">${fmt(totalMes)}</p></div>
+      <div class="fp-card p-4"><span class="text-muted uppercase font-bold text-[10px]">Proyección Anual</span><p class="text-2xl font-black mt-1">${fmt(totalAnio)}</p></div>
+    </div>
+
+    <form onsubmit="event.preventDefault();addSubInline()" class="fp-card p-4 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+      <input id="subNom" type="text" placeholder="Nombre (ej. Spotify, Crunchyroll)" required class="fp-input px-3 py-2">
+      <input id="subMon" type="number" step="any" placeholder="$ Monto" required class="fp-input px-3 py-2">
+      <select id="subFreq" class="fp-input px-2.5 py-2"><option value="mensual">Mensual</option><option value="anual">Anual</option></select>
+      <input id="subDia" type="text" placeholder="Día cobro (ej. Día 15)" class="fp-input px-3 py-2">
+      <button type="submit" class="tap py-2 rounded-xl bg-vio text-[#090D14] font-black">+ Agregar</button>
+    </form>
+
+    <div class="fp-card p-4 divide-y divide-[#263244] text-xs">
+      ${db.suscripciones.length ? db.suscripciones.map(s => `
+        <div class="py-3 flex justify-between items-center gap-2 ${s.activa ? '' : 'opacity-50'}">
+          <div>
+            <strong class="text-sm">${esc(s.nombre)}</strong>
+            <span class="block text-[10px] text-muted">${esc(s.frecuencia)} • ${esc(s.proximaFecha || 'Sin fecha')}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <strong class="text-vio text-sm">${fmt(s.monto)}</strong>
+            <button onclick="cobrarSub(${s.id})" class="tap px-2.5 py-1 rounded-lg bg-[#20C997]/15 text-pos font-bold" title="Registrar cobro como gasto">Registrar pago</button>
+            <button onclick="toggleSub(${s.id})" class="tap px-2 py-1 rounded-lg bg-[#101722] border border-[#263244] font-bold">${s.activa ? 'Pausar' : 'Activar'}</button>
+            <button onclick="delSub(${s.id})" class="tap text-muted hover:text-neg px-1"><i class="fa-solid fa-trash"></i></button>
+          </div>
+        </div>
+      `).join('') : '<p class="text-muted text-center py-6">Sin suscripciones registradas.</p>'}
+    </div>
+  `;
+}
+
+function cobrarSub(id) {
+  const s = db.suscripciones.find(x => x.id === id);
+  if (!s) return;
+  registrarMovimientoDirecto({ tipo: 'gasto', monto: s.monto, categoria: 'Servicios', descripcion: s.nombre, cuentaId: db.cuentas[0].id, etiqueta: 'suscripcion' });
+}
+
+// Acciones inline compartidas
 function addAccountInline() {
-  const nombre = document.getElementById('acNom').value.trim();
-  const tipo = document.getElementById('acTip').value;
-  const saldo = parseFloat(document.getElementById('acSal').value) || 0;
+  const nombre = document.getElementById('acNom').value.trim(), tipo = document.getElementById('acTip').value, saldo = parseFloat(document.getElementById('acSal').value) || 0;
   if (!nombre) return;
-  db.cuentas.push({ id: Date.now(), nombre, tipo, saldo });
-  saveDB(); render(); toast('Cuenta agregada');
+  db.cuentas.push({ id: Date.now(), nombre, tipo, saldo }); saveDB(); render(); toast('Cuenta agregada');
 }
 function editAccountInline(id) {
-  const c = db.cuentas.find(x => x.id === id);
-  const v = prompt(`Nuevo saldo para ${c.nombre}:`, c.saldo);
+  const c = db.cuentas.find(x => x.id === id), v = prompt(`Nuevo saldo para ${c.nombre}:`, c.saldo);
   if (v !== null && !isNaN(parseFloat(v))) { c.saldo = parseFloat(v); saveDB(); render(); toast('Saldo actualizado'); }
 }
 function delAccount(id) { if (db.cuentas.length <= 1) return; db.cuentas = db.cuentas.filter(x => x.id !== id); saveDB(); render(); }
 
 function addDebtInline() {
-  const acreedor = document.getElementById('dbAcr').value.trim();
-  const saldoPendiente = parseFloat(document.getElementById('dbSal').value) || 0;
-  const pagoMinimo = parseFloat(document.getElementById('dbMin').value) || 100;
-  const tasa = parseFloat(document.getElementById('dbTas').value) || 0;
+  const acreedor = document.getElementById('dbAcr').value.trim(), saldoPendiente = parseFloat(document.getElementById('dbSal').value) || 0, pagoMinimo = parseFloat(document.getElementById('dbMin').value) || 100, tasa = parseFloat(document.getElementById('dbTas').value) || 0;
   if (!acreedor || saldoPendiente <= 0) return;
-  db.deudas.push({ id: Date.now(), acreedor, original: saldoPendiente, saldoPendiente, tasa, pagoMinimo, vencimiento: 'Día 15' });
-  saveDB(); render(); toast('Deuda agregada');
+  db.deudas.push({ id: Date.now(), acreedor, original: saldoPendiente, saldoPendiente, tasa, pagoMinimo, vencimiento: 'Día 15' }); saveDB(); render(); toast('Deuda agregada');
 }
 function payDebtInline(id) {
-  const d = db.deudas.find(x => x.id === id);
-  const v = parseFloat(document.getElementById(`payAmt-${id}`).value) || 0;
+  const d = db.deudas.find(x => x.id === id), v = parseFloat(document.getElementById(`payAmt-${id}`).value) || 0;
   if (!d || v <= 0) return;
   d.saldoPendiente = Math.max(0, d.saldoPendiente - v);
   registrarMovimientoDirecto({ tipo: 'pago_deuda', monto: v, categoria: 'Otros', descripcion: 'Pago ' + d.acreedor, cuentaId: db.cuentas[0].id });
@@ -879,13 +1141,9 @@ function payDebtInline(id) {
 function delDebt(id) { db.deudas = db.deudas.filter(x => x.id !== id); saveDB(); render(); }
 
 function addSubInline() {
-  const nombre = document.getElementById('subNom').value.trim();
-  const monto = parseFloat(document.getElementById('subMon').value) || 0;
-  const frecuencia = document.getElementById('subFreq').value;
-  const proximaFecha = document.getElementById('subDia').value.trim() || 'Día 15';
+  const nombre = document.getElementById('subNom').value.trim(), monto = parseFloat(document.getElementById('subMon').value) || 0, frecuencia = document.getElementById('subFreq').value, proximaFecha = document.getElementById('subDia').value.trim() || 'Día 15';
   if (!nombre || monto <= 0) return;
-  db.suscripciones.push({ id: Date.now(), nombre, monto, frecuencia, proximaFecha, activa: true });
-  saveDB(); render(); toast('Suscripción agregada');
+  db.suscripciones.push({ id: Date.now(), nombre, monto, frecuencia, proximaFecha, activa: true }); saveDB(); render(); toast('Suscripción agregada');
 }
 function toggleSub(id) { const s = db.suscripciones.find(x => x.id === id); if (s) { s.activa = !s.activa; saveDB(); render(); } }
 function delSub(id) { db.suscripciones = db.suscripciones.filter(x => x.id !== id); saveDB(); render(); }
@@ -893,31 +1151,24 @@ function delSub(id) { db.suscripciones = db.suscripciones.filter(x => x.id !== i
 function moveFEInline(dir) {
   const v = parseFloat(document.getElementById('feAmt').value) || 0;
   if (v <= 0) return;
-  db.fondoEmergencia.saldo = Math.max(0, db.fondoEmergencia.saldo + (v * dir));
-  saveDB(); render(); toast('Fondo actualizado');
+  db.fondoEmergencia.saldo = Math.max(0, db.fondoEmergencia.saldo + (v * dir)); saveDB(); render(); toast('Fondo actualizado');
 }
 function addGoalInline() {
-  const nombre = document.getElementById('glNom').value.trim();
-  const objetivo = parseFloat(document.getElementById('glObj').value) || 0;
-  const aporte = parseFloat(document.getElementById('glApo').value) || 500;
+  const nombre = document.getElementById('glNom').value.trim(), objetivo = parseFloat(document.getElementById('glObj').value) || 0, aporte = parseFloat(document.getElementById('glApo').value) || 500;
   if (!nombre || objetivo <= 0) return;
-  db.metas.push({ id: Date.now(), nombre, objetivo, ahorrado: 0, aporte });
-  saveDB(); render(); toast('Meta creada');
+  db.metas.push({ id: Date.now(), nombre, objetivo, ahorrado: 0, aporte }); saveDB(); render(); toast('Meta creada');
 }
 function abonarMeta(id, v) { const m = db.metas.find(x => x.id === id); if (m) { m.ahorrado = Math.min(m.objetivo, m.ahorrado + v); saveDB(); render(); toast(`+${fmt(v)} a ${m.nombre}`); } }
 function delGoal(id) { db.metas = db.metas.filter(x => x.id !== id); saveDB(); render(); }
 function addBucketInline() {
-  const nombre = document.getElementById('bkNom').value.trim();
-  const saldo = parseFloat(document.getElementById('bkSal').value) || 0;
+  const nombre = document.getElementById('bkNom').value.trim(), saldo = parseFloat(document.getElementById('bkSal').value) || 0;
   if (!nombre) return;
-  db.apartados.push({ id: Date.now(), nombre, saldo, meta: 0 });
-  saveDB(); render(); toast('Apartado agregado');
+  db.apartados.push({ id: Date.now(), nombre, saldo, meta: 0 }); saveDB(); render(); toast('Apartado agregado');
 }
 function abonarApartado(id, v) { const a = db.apartados.find(x => x.id === id); if (a) { a.saldo += v; saveDB(); render(); } }
 function delBucket(id) { db.apartados = db.apartados.filter(x => x.id !== id); saveDB(); render(); }
 function addBudgetInline() {
-  const categoria = document.getElementById('bgCat').value;
-  const limite = parseFloat(document.getElementById('bgLim').value) || 0;
+  const categoria = document.getElementById('bgCat').value, limite = parseFloat(document.getElementById('bgLim').value) || 0;
   if (limite <= 0) return;
   const ex = db.presupuestos.find(p => p.categoria === categoria);
   if (ex) ex.limite = limite; else db.presupuestos.push({ id: Date.now(), categoria, limite });
@@ -925,7 +1176,7 @@ function addBudgetInline() {
 }
 function delBudget(id) { db.presupuestos = db.presupuestos.filter(x => x.id !== id); saveDB(); render(); }
 
-// ==================== 4. ANÁLISIS Y GRÁFICAS ====================
+// ==================== 7. ANÁLISIS ====================
 function renderAnalisis() {
   return `
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -964,13 +1215,13 @@ function mountAnalisisCharts() {
   });
 }
 
-// ==================== 5. QUACK AI ====================
+// ==================== 8. QUACK AI ====================
 function renderQuackAI() {
   return `
     <div class="fp-card p-4 space-y-3 border-[#9B8AFB]/40">
       <div class="flex items-center gap-2"><i class="fa-solid fa-wand-magic-sparkles text-vio"></i><h3 class="font-extrabold text-sm">Quack AI — Asistente Financiero</h3></div>
       <div id="aiChat" class="space-y-2 max-h-72 overflow-y-auto text-xs bg-[#101722] p-3 rounded-xl border border-[#263244]">
-        <p class="text-muted">Escribe en lenguaje natural para consultar tus finanzas o registrar un movimiento (ej. "Hoy gasté 180 en comida").</p>
+        <p class="text-muted">Pregunta sobre tus finanzas reales o escribe un gasto en lenguaje natural (ej. "Hoy gasté 180 en comida").</p>
       </div>
       <div id="aiConfirmBox" class="hidden p-3 rounded-xl bg-[#20C997]/10 border border-[#20C997]/30 text-xs flex justify-between items-center gap-2"></div>
       <div class="flex gap-2">
@@ -1018,8 +1269,8 @@ function confirmAIAction() {
   document.getElementById('aiConfirmBox').classList.add('hidden');
 }
 
-// ==================== 6. MÁS Y HERRAMIENTAS ====================
-function renderMas() {
+// ==================== 9. HERRAMIENTAS (SOLO UTILIDADES REALES) ====================
+function renderHerramientas() {
   const v = db.herramientas.vehiculo;
   const mv = db.herramientas.miVida;
   let toolBody = '';
@@ -1036,11 +1287,19 @@ function renderMas() {
         ${v.registros.length ? v.registros.map(r => `<div class="py-2 flex justify-between"><div><strong>${esc(r.tipo)}</strong> (${r.km} km)<span class="block text-[10px] text-muted">${esc(r.fecha)} • ${esc(r.nota)}</span></div><strong class="text-neg">${fmt(r.costo)}</strong></div>`).join('') : '<p class="text-muted text-center py-4">Sin registros de vehículo.</p>'}
       </div>
     `;
-  } else if (toolTab === 'mivida') {
+  } else if (toolTab === 'calculadoras') {
+    toolBody = `
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+        <div class="fp-card p-4 space-y-2"><h4 class="font-bold text-vio">Descuento</h4><input id="cP" type="number" placeholder="Precio ($)" oninput="calcTools()" class="fp-input w-full px-3 py-2"><input id="cD" type="number" placeholder="% Descuento" oninput="calcTools()" class="fp-input w-full px-3 py-2"><p id="cResD" class="font-bold text-pos pt-1">Final: $0</p></div>
+        <div class="fp-card p-4 space-y-2"><h4 class="font-bold text-pos">IVA (16%)</h4><input id="cIva" type="number" placeholder="Subtotal ($)" oninput="calcTools()" class="fp-input w-full px-3 py-2"><p id="cResIva" class="font-bold pt-1">Total con IVA: $0</p></div>
+        <div class="fp-card p-4 space-y-2"><h4 class="font-bold text-amber-400">Propina / MSI</h4><input id="cProp" type="number" placeholder="Cuenta ($)" oninput="calcTools()" class="fp-input w-full px-3 py-2"><p id="cResProp" class="font-bold pt-1">10%: $0 | 15%: $0 | 6 MSI: $0</p></div>
+      </div>
+    `;
+  } else {
     toolBody = `
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
         <div class="fp-card p-4 space-y-3">
-          <h4 class="font-extrabold text-sm">Tareas</h4>
+          <h4 class="font-extrabold text-sm">Tareas Pendientes</h4>
           <form onsubmit="event.preventDefault();addTaskInline()" class="flex gap-2">
             <input id="tkTxt" type="text" placeholder="Nueva tarea..." required class="fp-input flex-1 px-3 py-2">
             <button type="submit" class="tap px-3 rounded-xl bg-pos text-[#090D14] font-black">+</button>
@@ -1058,31 +1317,14 @@ function renderMas() {
         </div>
       </div>
     `;
-  } else {
-    toolBody = `
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-        <div class="fp-card p-4 space-y-2"><h4 class="font-bold text-vio">Descuento</h4><input id="cP" type="number" placeholder="Precio ($)" oninput="calcTools()" class="fp-input w-full px-3 py-2"><input id="cD" type="number" placeholder="% Descuento" oninput="calcTools()" class="fp-input w-full px-3 py-2"><p id="cResD" class="font-bold text-pos pt-1">Final: $0</p></div>
-        <div class="fp-card p-4 space-y-2"><h4 class="font-bold text-pos">IVA (16%)</h4><input id="cIva" type="number" placeholder="Subtotal ($)" oninput="calcTools()" class="fp-input w-full px-3 py-2"><p id="cResIva" class="font-bold pt-1">Total con IVA: $0</p></div>
-        <div class="fp-card p-4 space-y-2"><h4 class="font-bold text-amber-400">Propina</h4><input id="cProp" type="number" placeholder="Cuenta ($)" oninput="calcTools()" class="fp-input w-full px-3 py-2"><p id="cResProp" class="font-bold pt-1">10%: $0 | 15%: $0</p></div>
-      </div>
-    `;
   }
 
   return `
-    <!-- ACCESOS DIRECTOS DE 1 TOQUE -->
-    <div class="grid grid-cols-3 sm:grid-cols-6 gap-2.5 text-xs">
-      <button onclick="navigate('analisis')" class="tap fp-card p-3 flex flex-col items-center gap-1.5"><i class="fa-solid fa-chart-line text-lg text-pos"></i><span class="font-bold">Gráficas</span></button>
-      <button onclick="navigate('quack')" class="tap fp-card p-3 flex flex-col items-center gap-1.5"><i class="fa-solid fa-wand-magic-sparkles text-lg text-vio"></i><span class="font-bold">Quack AI</span></button>
-      <button onclick="navigate('patrimonio','suscripciones')" class="tap fp-card p-3 flex flex-col items-center gap-1.5"><i class="fa-solid fa-repeat text-lg text-sky-400"></i><span class="font-bold">Suscripciones</span></button>
-      <button onclick="navigate('config')" class="tap fp-card p-3 flex flex-col items-center gap-1.5"><i class="fa-solid fa-gear text-lg text-muted"></i><span class="font-bold">Ajustes</span></button>
-      <button onclick="syncExcelTables()" class="tap fp-card p-3 flex flex-col items-center gap-1.5"><i class="fa-solid fa-file-excel text-lg text-pos"></i><span class="font-bold">Sync Excel</span></button>
-      <button onclick="exportBackup()" class="tap fp-card p-3 flex flex-col items-center gap-1.5"><i class="fa-solid fa-download text-lg text-amber-400"></i><span class="font-bold">Respaldo</span></button>
-    </div>
-
-    <div class="flex gap-2 text-xs pt-2">
+    <div class="flex flex-wrap gap-2 text-xs">
+      <button onclick="navigate('escanear')" class="tap px-3.5 py-2 rounded-xl font-bold bg-[#20C997]/15 text-pos border border-[#20C997]/30"><i class="fa-solid fa-camera mr-1"></i>Escanear Ticket</button>
       <button onclick="toolTab='auto';render()" class="tap px-3.5 py-2 rounded-xl font-bold ${toolTab==='auto'?'bg-vio text-[#090D14]':'bg-[#151E2B] text-muted border border-[#263244]'}">Vehículo</button>
-      <button onclick="toolTab='mivida';render()" class="tap px-3.5 py-2 rounded-xl font-bold ${toolTab==='mivida'?'bg-vio text-[#090D14]':'bg-[#151E2B] text-muted border border-[#263244]'}">Tareas y Compras</button>
       <button onclick="toolTab='calculadoras';render()" class="tap px-3.5 py-2 rounded-xl font-bold ${toolTab==='calculadoras'?'bg-vio text-[#090D14]':'bg-[#151E2B] text-muted border border-[#263244]'}">Calculadoras</button>
+      <button onclick="toolTab='mivida';render()" class="tap px-3.5 py-2 rounded-xl font-bold ${toolTab==='mivida'?'bg-vio text-[#090D14]':'bg-[#151E2B] text-muted border border-[#263244]'}">Tareas y Compras</button>
     </div>
     ${toolBody}
   `;
@@ -1108,23 +1350,22 @@ function calcTools() {
   const iva = parseFloat(document.getElementById('cIva')?.value) || 0;
   if (document.getElementById('cResIva')) document.getElementById('cResIva').innerText = `Total con IVA: ${fmt(iva * 1.16)}`;
   const pr = parseFloat(document.getElementById('cProp')?.value) || 0;
-  if (document.getElementById('cResProp')) document.getElementById('cResProp').innerText = `10%: ${fmt(pr * 0.1)} | 15%: ${fmt(pr * 0.15)}`;
+  if (document.getElementById('cResProp')) document.getElementById('cResProp').innerText = `10%: ${fmt(pr * 0.1)} | 15%: ${fmt(pr * 0.15)} | 6 MSI: ${fmt(pr / 6)}/mes`;
 }
 
-// ==================== 7. CONFIGURACIÓN ====================
+// ==================== 10. AJUSTES ====================
 function renderConfig() {
   const hasBio = !!(localStorage.getItem('FP2_BIO_CRED') && localStorage.getItem('FP2_BIO_KEY'));
   return `
     <div class="fp-card p-5 space-y-4 text-xs">
-      <h3 class="font-extrabold text-sm">Seguridad, Excel y Reinicio</h3>
-      <p class="text-muted">Los cambios se guardan rápido en la nube (JSON). Usa <strong>Actualizar tablas Excel</strong> cuando quieras refrescar las 7 pestañas visuales de Google Sheets.</p>
+      <h3 class="font-extrabold text-sm">Seguridad, Respaldo y Reinicio</h3>
+      <p class="text-muted">Todos tus cambios se sincronizan <strong>automáticamente</strong> con las 7 hojas de Google Sheets cada 2.5 segundos.</p>
       <div class="flex flex-wrap gap-2">
         <button onclick="setupPinPrompt()" class="tap px-4 py-2.5 rounded-xl bg-vio text-[#090D14] font-bold">${hasPin ? 'Cambiar / Quitar PIN' : 'Activar PIN de 6 dígitos'}</button>
         <button onclick="${hasBio ? 'disableBiometrics()' : 'setupBiometrics()'}" class="tap px-4 py-2.5 rounded-xl bg-[#20C997]/15 text-pos border border-[#20C997]/30 font-bold">
           <i class="fa-solid fa-fingerprint mr-1"></i>${hasBio ? 'Desactivar Face ID' : 'Activar Face ID / Huella'}
         </button>
-        <button onclick="syncExcelTables()" class="tap px-4 py-2.5 rounded-xl bg-[#101722] border border-[#263244] font-bold">Actualizar tablas Excel</button>
-        <button onclick="exportBackup()" class="tap px-4 py-2.5 rounded-xl bg-[#101722] border border-[#263244] font-bold">Respaldo JSON</button>
+        <button onclick="exportBackup()" class="tap px-4 py-2.5 rounded-xl bg-[#101722] border border-[#263244] font-bold">Descargar Respaldo JSON</button>
         <button onclick="factoryResetAll()" class="tap px-4 py-2.5 rounded-xl bg-[#F16B75]/15 text-neg border border-[#F16B75]/30 font-bold">
           <i class="fa-solid fa-rotate-left mr-1"></i>Borrar Todo (Empezar de 0)
         </button>
@@ -1153,14 +1394,14 @@ async function factoryResetAll() {
   setSyncQueue([]);
   localStorage.setItem('FP2_CACHE', JSON.stringify(db));
   render();
-  await syncExcelTables();
+  saveDB(true);
   toast('Base reiniciada desde 0');
 }
 
 function exportBackup() {
   const a = document.createElement('a');
   a.href = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(db, null, 2));
-  a.download = 'finanzas_pro_2_1_backup.json';
+  a.download = 'finanzas_pro_2_2_backup.json';
   a.click();
 }
 
@@ -1214,18 +1455,19 @@ function saveMovement() {
   const acct = db.cuentas.find(c => c.id === parseInt(document.getElementById('mAcct').value)) || db.cuentas[0];
   if (monto <= 0) return toast('Ingresa un monto válido', true);
 
-  let acctName = acct.nombre;
-  if (tipo === 'gasto' || tipo === 'pago_deuda') acct.saldo = acct.tipo === 'credito' ? acct.saldo + monto : Math.max(0, acct.saldo - monto);
-  else if (tipo === 'ingreso' || tipo === 'reembolso') acct.saldo += monto;
-  else if (tipo === 'transferencia') {
+  if (tipo === 'transferencia') {
     const dest = db.cuentas.find(c => c.id === parseInt(document.getElementById('mDest').value));
     if (!dest || dest.id === acct.id) return toast('Elige otra cuenta destino', true);
     acct.saldo = Math.max(0, acct.saldo - monto); dest.saldo += monto;
-    acctName = `${acct.nombre} → ${dest.nombre}`;
+    db.movimientos.unshift({ id: Date.now(), fecha, tipo, categoria, descripcion, cuentaId: acct.id, cuentaNombre: `${acct.nombre} → ${dest.nombre}`, etiqueta, monto });
+    document.getElementById('mAmount').value = ''; document.getElementById('mDesc').value = '';
+    closeModal('movModal'); render(); saveDB(); toast('Transferencia guardada');
+    return;
   }
-  db.movimientos.unshift({ id: Date.now(), fecha, tipo, categoria, descripcion, cuentaId: acct.id, cuentaNombre: acctName, etiqueta, monto });
+
   document.getElementById('mAmount').value = ''; document.getElementById('mDesc').value = '';
-  closeModal('movModal'); render(); saveDB(); toast('Movimiento guardado');
+  closeModal('movModal');
+  registrarMovimientoDirecto({ tipo, monto, categoria, descripcion, cuentaId: acct.id, fecha, etiqueta });
 }
 
 function deleteMovement(id) {
@@ -1236,7 +1478,7 @@ function deleteMovement(id) {
   db.movimientos.splice(i, 1); render(); saveDB(); toast('Movimiento eliminado');
 }
 
-// ==================== EVENTOS Y DESINSTALACIÓN DE CACHÉ SW ====================
+// ==================== EVENTOS Y LIMPIEZA DE CACHÉ SW ====================
 window.addEventListener('click', resetIdleTimer);
 window.addEventListener('keydown', resetIdleTimer);
 document.addEventListener('visibilitychange', () => {
