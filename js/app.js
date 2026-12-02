@@ -674,6 +674,41 @@ function renderConfig() {
     </div>
   `;
 }
+async function factoryResetAll() {
+  const code = prompt('Escribe BORRAR para confirmar que deseas eliminar todos los datos y empezar desde 0:');
+  if (code !== 'BORRAR') return toast('Reinicio cancelado');
+
+  // Estructura limpia sin datos de ejemplo
+  db = {
+    config: { frecuencia: 'quincenal', ingresoBase: 0, diaPago: 15, moneda: '$', autoLockMin: 10 },
+    cuentas: [
+      { id: 1, nombre: 'Débito / Banco', tipo: 'debito', saldo: 0 },
+      { id: 2, nombre: 'Efectivo', tipo: 'efectivo', saldo: 0 }
+    ],
+    movimientos: [],
+    presupuestos: [],
+    metas: [],
+    apartados: [],
+    fondoEmergencia: { saldo: 0, mesesMeta: 3 },
+    retos: [],
+    deudas: [],
+    suscripciones: [],
+    calendario: [],
+    herramientas: {
+      compras: [],
+      compartidos: [],
+      vehiculo: { nombre: 'Mi Vehículo', km: 0, registros: [] },
+      miVida: { tareas: [], notas: [], habitos: [] }
+    }
+  };
+
+  setSyncQueue([]);
+  localStorage.setItem('FP2_CACHE', JSON.stringify(db));
+  render();
+  await flushOfflineQueue(false);
+  saveDB(true);
+  toast('Base reiniciada desde 0 y sincronizada');
+}
 
 async function setupPinPrompt() {
   const p = prompt('Escribe un PIN de 6 dígitos (déjalo vacío para desactivar):');
