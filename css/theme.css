@@ -28,17 +28,18 @@ body {
 }
 
 .fp-header {
-  background: rgba(9, 13, 20, 0.85);
+  background: rgba(9, 13, 20, 0.92);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--border);
-  padding-top: calc(env(safe-area-inset-top) + 0.75rem) !important;
+  padding-top: calc(env(safe-area-inset-top) + 0.65rem) !important;
 }
+
 .fp-card {
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: 1.15rem;
-  transition: border-color 0.2s ease, transform 0.18s var(--ease);
+  border-radius: 1.1rem;
+  transition: border-color 0.18s ease;
 }
 .fp-card:hover { border-color: #33445c; }
 
@@ -46,9 +47,12 @@ body {
   background: var(--bg-sec);
   border: 1px solid var(--border);
   color: var(--text-main);
-  border-radius: 0.75rem;
-  font-size: 16px !important; /* Evita zoom automático en iOS */
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  border-radius: 0.7rem;
+  font-size: 16px !important;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+@media (min-width: 1024px) {
+  .fp-input { font-size: 13px !important; }
 }
 .fp-input:focus {
   outline: none;
@@ -59,13 +63,13 @@ body {
 .fp-nav-btn {
   color: var(--text-sec);
   border-radius: 0.75rem;
-  transition: all 0.16s ease;
+  transition: all 0.15s ease;
 }
 .fp-nav-btn:hover { background: rgba(255,255,255,0.04); color: var(--text-main); }
-.fp-nav-btn.active { background: rgba(155, 138, 251, 0.14); color: var(--violet); font-weight: 700; }
+.fp-nav-btn.active { background: rgba(155, 138, 251, 0.15); color: var(--violet); font-weight: 700; }
 
 .fp-bottom-nav {
-  background: rgba(16, 23, 34, 0.94);
+  background: rgba(16, 23, 34, 0.96);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border-top: 1px solid var(--border);
@@ -80,23 +84,22 @@ body {
 .bg-neg { background: var(--red); }
 .bg-vio { background: var(--violet); }
 
-.tap { transition: transform 0.12s var(--ease); }
-.tap:active { transform: scale(0.95); }
+.tap { transition: transform 0.1s var(--ease); }
+.tap:active { transform: scale(0.96); }
 
-.view-in { animation: fadeUp 0.28s var(--ease) forwards; }
+.view-in { animation: fadeUp 0.2s var(--ease) forwards; }
 @keyframes fadeUp {
-  from { opacity: 0; transform: translateY(10px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-.sheet-in { animation: sheetUp 0.28s var(--ease) forwards; }
+.sheet-in { animation: sheetUp 0.22s var(--ease) forwards; }
 @keyframes sheetUp {
-  from { opacity: 0; transform: translateY(30px); }
+  from { opacity: 0; transform: translateY(24px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
