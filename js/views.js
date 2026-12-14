@@ -1119,12 +1119,16 @@ function renderConfig() {
         </div>
       </div>
 
-      <!-- Atajo iPhone -->
+      <!-- Conexión Sheets y Atajo iPhone -->
       <div class="fp-card p-4 space-y-2.5">
-        <div class="flex justify-between items-center">
-          <h3 class="font-extrabold text-sm"><i class="fa-brands fa-apple mr-1"></i>Atajo de iPhone (Shortcuts)</h3>
-          <button onclick="fetchOrRotateShortcutKey(false)" class="tap px-3 py-1.5 rounded-lg bg-vio-soft text-vio font-bold">${shortcutKey ? 'Recargar llave' : 'Generar llave'}</button>
+        <div class="flex flex-wrap justify-between items-center gap-2">
+          <h3 class="font-extrabold text-sm"><i class="fa-brands fa-apple mr-1"></i>Conexión Sheets y Atajo iPhone</h3>
+          <div class="flex gap-1.5">
+            <button onclick="testCloudConnection()" class="tap px-3 py-1.5 rounded-lg bg-pos-soft text-pos font-bold">Probar Sheets</button>
+            <button onclick="fetchOrRotateShortcutKey(false)" class="tap px-3 py-1.5 rounded-lg bg-vio-soft text-vio font-bold">${shortcutKey ? 'Recargar llave' : 'Generar llave'}</button>
+          </div>
         </div>
+        <div id="connDiagResult" class="hidden fp-soft p-2.5 text-[11px] font-semibold text-vio"></div>
         <div class="fp-soft p-2.5 space-y-1.5 text-[11px]">
           <div class="flex justify-between gap-2"><span class="truncate"><strong>URL:</strong> ${esc(API_URL)}</span><button onclick="copyText(API_URL,'URL copiada')" class="text-pos font-bold shrink-0">Copiar</button></div>
           <div class="flex justify-between gap-2"><span class="truncate"><strong>Key:</strong> ${shortcutKey ? esc(shortcutKey) : 'Genera tu llave'}</span>${shortcutKey ? `<button onclick="copyText(shortcutKey,'Llave copiada')" class="text-pos font-bold shrink-0">Copiar</button>` : ''}</div>

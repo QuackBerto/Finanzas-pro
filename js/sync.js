@@ -1,6 +1,6 @@
 // ==================== FINANZAS PRO 4.0 — SINCRONIZACIÓN, SEGURIDAD Y REPORTES ====================
 // PEGA AQUÍ LA URL /exec DE TU GOOGLE APPS SCRIPT
-const API_URL = "https://script.google.com/macros/s/TU_ID_AQUI/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbzUHKQxZ0L_jKZSTMDchuGf94U6Zl20eFX0o8G2qNJLqRAcnX-v38ha8N4XmrJK8qs5/exec";
 
 const CACHE_KEY = 'FP2_CACHE'; // Conserva la clave existente para no perder datos al actualizar
 const QUEUE_KEY = 'FP2_SYNC_QUEUE';
@@ -40,17 +40,59 @@ function updateSyncBadge(mode, extra = '') {
 
 async function apiCall(method, paramsOrBody) {
   if (!API_URL || API_URL.includes('TU_ID_AQUI')) return { ok: false, offline: true };
+  let r;
   if (method === 'GET') {
     const qs = new URLSearchParams({ ...paramsOrBody, token: sessionToken }).toString();
-    const r = await fetch(`${API_URL}?${qs}`);
-    return r.json();
+    r = await fetch(`${API_URL}?${qs}`, { redirect: 'follow', cache: 'no-store' });
+  } else {
+    r = await fetch(API_URL, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ ...paramsOrBody, token: sessionToken })
+    });
   }
-  const r = await fetch(API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ ...paramsOrBody, token: sessionToken })
-  });
-  return r.json();
+  const txt = await r.text();
+  try {
+    return JSON.parse(txt);
+  } catch {
+    console.error('Respuesta no JSON de Apps Script:', txt.slice(0, 300));
+    return {
+      ok: false,
+      htmlError: true,
+      error: 'Apps Script devolvió HTML en lugar de JSON. Verifica que "Quién tiene acceso" esté en "Cualquier persona" y publica una Versión nueva.'
+    };
+  }
+}
+
+async function testCloudConnection() {
+  const out = document.getElementById('connDiagResult');
+  if (out) { out.classList.remove('hidden'); out.innerText = 'Probando conexión con Google Apps Script...'; }
+  try {
+    const ping = await apiCall('GET', { action: 'status' });
+    if (ping.htmlError) {
+      if (out) out.innerText = 'Error de permisos: ' + ping.error;
+      return toast('Error de permisos en Apps Script', true);
+    }
+    const loaded = await apiCall('GET', { action: 'load' });
+    if (loaded.locked) {
+      if (out) out.innerText = 'Servidor activo, requiere desbloquear con tu PIN.';
+      return showLock();
+    }
+    if (loaded.ok) {
+      setSheetLink(loaded.sheetUrl);
+      updateSyncBadge('ok', 'Sheets conectado');
+      const statusTxt = ping.status || 'API activa';
+      if (out) out.innerText = `Conexión exitosa (${statusTxt}). Hoja de Google Sheets enlazada correctamente.`;
+      toast('Conectado con Google Sheets');
+    } else {
+      if (out) out.innerText = 'Error reportado por Apps Script: ' + (loaded.error || 'Respuesta inválida');
+      toast(loaded.error || 'Error conectando con Sheets', true);
+    }
+  } catch (err) {
+    if (out) out.innerText = 'Sin respuesta de red (CORS o sin internet): ' + err.message;
+    toast('No se pudo contactar con Apps Script', true);
+  }
 }
 
 function saveDB(immediate = false) {
@@ -134,8 +176,13 @@ async function loadCloudDB() {
       }
       updateSyncBadge('ok', 'Sheets conectado');
       render();
+    } else {
+      updateSyncBadge('offline');
+      if (res && res.error) console.warn('loadCloudDB:', res.error);
+      render();
     }
-  } catch {
+  } catch (e) {
+    console.warn('loadCloudDB catch:', e);
     updateSyncBadge('offline');
     render();
   }
