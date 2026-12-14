@@ -5,7 +5,7 @@ const API_URL = "https://script.google.com/macros/s/AKfycbzUHKQxZ0L_jKZSTMDchuGf
 const CACHE_KEY = 'FP2_CACHE'; // Conserva la clave existente para no perder datos al actualizar
 const QUEUE_KEY = 'FP2_SYNC_QUEUE';
 
-let sessionToken = sessionStorage.getItem('FP2_TOKEN') || '';
+let sessionToken = localStorage.getItem('FP2_TOKEN') || '';
 let shortcutKey = localStorage.getItem('FP3_SHORTCUT_KEY') || '';
 let hasPin = false;
 let syncTimer = null;
@@ -190,6 +190,8 @@ async function loadCloudDB() {
 
 // ==================== SEGURIDAD: PIN, FACE ID Y SESIONES ====================
 function showLock() {
+  sessionToken = '';
+  localStorage.removeItem('FP2_TOKEN');
   const el = document.getElementById('lockScreen');
   if (!el) return;
   el.classList.remove('hidden'); el.classList.add('flex');
@@ -204,7 +206,7 @@ function showLock() {
 function lockNow() {
   if (!hasPin) return toast('Activa primero un PIN en Configuración', true);
   sessionToken = '';
-  sessionStorage.removeItem('FP2_TOKEN');
+  localStorage.removeItem('FP2_TOKEN');
   showLock();
 }
 
@@ -214,7 +216,7 @@ async function unlockWithPin() {
   const res = await apiCall('POST', { action: 'verify_pin', pin });
   if (res.ok && res.token) {
     sessionToken = res.token;
-    sessionStorage.setItem('FP2_TOKEN', res.token);
+    localStorage.setItem('FP2_TOKEN', res.token);
     if (errEl) errEl.classList.add('hidden');
     document.getElementById('lockScreen').classList.add('hidden');
     document.getElementById('lockScreen').classList.remove('flex');
@@ -231,7 +233,7 @@ async function setupPinFromConfig() {
   const res = await apiCall('POST', { action: 'set_pin', pin });
   if (res.ok) {
     hasPin = !!res.hasPin;
-    if (res.token) { sessionToken = res.token; sessionStorage.setItem('FP2_TOKEN', res.token); }
+    if (res.token) { sessionToken = res.token; localStorage.setItem('FP2_TOKEN', res.token); }
     document.getElementById('btnQuickLock')?.classList.toggle('hidden', !hasPin);
     logChange(db, 'Seguridad', hasPin ? 'PIN de 6 dígitos actualizado' : 'PIN desactivado');
     saveDB(); render();
@@ -297,7 +299,7 @@ async function unlockWithBiometrics() {
     const res = await apiCall('POST', { action: 'verify_bio', bioKey });
     if (res.ok && res.token) {
       sessionToken = res.token;
-      sessionStorage.setItem('FP2_TOKEN', res.token);
+      localStorage.setItem('FP2_TOKEN', res.token);
       if (errEl) errEl.classList.add('hidden');
       document.getElementById('lockScreen').classList.add('hidden');
       document.getElementById('lockScreen').classList.remove('flex');
