@@ -1,7 +1,7 @@
 {
-  "name": "Finanzas Pro 2.2",
+  "name": "Finanzas Pro 3.0",
   "short_name": "Finanzas Pro",
-  "description": "Finanzas personales inteligentes sincronizadas automáticamente con Google Sheets.",
+  "description": "Control financiero cero fricción sincronizado con Google Sheets.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

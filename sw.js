@@ -1,4 +1,4 @@
-// Script de limpieza: elimina cachés antiguas y desinstala el Service Worker
+// Limpia cachés antiguas y se desinstala automáticamente
 self.addEventListener('install', () => {
   self.skipWaiting();
 });

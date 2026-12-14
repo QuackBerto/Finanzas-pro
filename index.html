@@ -7,204 +7,105 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Finanzas Pro">
   <meta name="theme-color" content="#090D14">
-  <title>Finanzas Pro 2.2</title>
+  <title>Finanzas Pro 3.0</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
   <link rel="stylesheet" href="css/theme.css">
 </head>
 <body class="min-h-screen overflow-x-hidden">
 
-  <!-- TOAST -->
-  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 -translate-y-24 opacity-0 z-[80] transition-all duration-200 pointer-events-none max-w-[92vw]">
-    <div class="px-4 py-2.5 rounded-xl bg-[#151E2B] border border-[#263244] shadow-2xl text-xs font-bold flex items-center gap-2">
-      <i id="toastIcon" class="fa-solid fa-circle-check text-pos"></i>
-      <span id="toastText">Listo</span>
+  <!-- TOAST CON ACCIÓN DESHACER -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 -translate-y-28 opacity-0 z-[80] transition-all duration-200 max-w-[92vw]">
+    <div class="px-4 py-2.5 rounded-xl bg-[#151E2B] border border-[#243042] shadow-2xl text-xs font-bold flex items-center gap-3">
+      <div class="flex items-center gap-2">
+        <i id="toastIcon" class="fa-solid fa-circle-check text-pos"></i>
+        <span id="toastText">Listo</span>
+      </div>
+      <button id="toastUndoBtn" onclick="undoLastAction()" class="hidden tap px-2 py-1 rounded-lg bg-[#9B8AFB]/20 text-vio font-black text-[11px]">Deshacer</button>
     </div>
   </div>
 
-  <!-- PANTALLA DE BLOQUEO (PIN + FACE ID) -->
+  <!-- PANTALLA DE BLOQUEO (OPCIONAL: PIN + FACE ID) -->
   <div id="lockScreen" class="fixed inset-0 z-[70] bg-[#090D14]/98 backdrop-blur-xl hidden flex-col items-center justify-center p-6">
-    <div class="fp-card p-7 w-full max-w-xs text-center space-y-4 sheet-in">
-      <div class="w-14 h-14 mx-auto rounded-2xl bg-[#9B8AFB]/15 border border-[#9B8AFB]/30 text-vio flex items-center justify-center text-2xl">
+    <div class="fp-card p-7 w-full max-w-xs text-center space-y-4">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-[#20C997]/15 border border-[#20C997]/30 text-pos flex items-center justify-center text-2xl">
         <i class="fa-solid fa-shield-halved"></i>
       </div>
       <div>
         <h2 class="text-lg font-extrabold">Finanzas Pro</h2>
-        <p class="text-xs text-muted mt-1">Ingresa tu PIN de 6 dígitos o usa Face ID</p>
+        <p class="text-xs text-muted mt-1">PIN de 6 dígitos o Face ID</p>
       </div>
       <input type="password" inputmode="numeric" maxlength="6" id="pinUnlockInput" onkeydown="if(event.key==='Enter')unlockWithPin()" placeholder="••••••" class="fp-input w-full text-center tracking-[0.5em] font-black py-3">
       <p id="pinError" class="text-xs text-neg hidden"></p>
-      <button onclick="unlockWithPin()" class="tap w-full py-3 rounded-xl bg-vio text-[#090D14] font-extrabold text-sm">Desbloquear con PIN</button>
+      <button onclick="unlockWithPin()" class="tap w-full py-3 rounded-xl bg-vio text-[#090D14] font-extrabold text-sm">Entrar con PIN</button>
       <button id="btnBioUnlock" onclick="unlockWithBiometrics()" class="hidden tap w-full py-3 rounded-xl bg-[#20C997]/15 text-pos border border-[#20C997]/30 font-extrabold text-sm flex items-center justify-center gap-2">
-        <i class="fa-solid fa-face-smile"></i><span>Desbloquear con Face ID</span>
+        <i class="fa-solid fa-face-smile"></i><span>Usar Face ID</span>
       </button>
     </div>
   </div>
 
-  <div class="flex min-h-screen">
-    <!-- BARRA LATERAL PC (SECCIONES SEPARADAS Y CLARAS) -->
-    <aside class="hidden lg:flex flex-col w-60 fp-sidebar p-4 fixed inset-y-0 left-0 z-30">
-      <div class="flex items-center gap-3 px-2 mb-5">
-        <div class="w-9 h-9 rounded-xl bg-[#9B8AFB]/15 border border-[#9B8AFB]/30 text-vio flex items-center justify-center">
-          <i class="fa-solid fa-vault"></i>
+  <!-- HEADER COMPACTO -->
+  <header class="sticky top-0 z-20 fp-header px-4 pb-3">
+    <div class="max-w-3xl mx-auto flex justify-between items-center gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-xl bg-[#20C997]/15 border border-[#20C997]/30 text-pos flex items-center justify-center text-sm">
+          <i class="fa-solid fa-bolt"></i>
         </div>
         <div>
-          <h1 class="font-extrabold text-sm leading-tight">Finanzas Pro</h1>
-          <span class="text-[10px] text-pos font-bold uppercase tracking-wider">v2.2 Automática</span>
+          <h1 class="text-sm font-extrabold leading-tight">Finanzas Pro <span class="text-[10px] text-pos font-bold">3.0</span></h1>
+          <div class="flex items-center gap-1.5 mt-0.5">
+            <span id="syncDot" class="w-2 h-2 rounded-full bg-pos"></span>
+            <span id="syncText" class="text-[11px] text-muted">Listo</span>
+          </div>
         </div>
       </div>
 
-      <nav id="deskNav" class="space-y-1 flex-1 text-xs overflow-y-auto no-scrollbar"></nav>
+      <!-- PESTAÑAS EN PC (ARRIBA) -->
+      <nav class="hidden sm:flex items-center gap-1 bg-[#101722] border border-[#243042] p-1 rounded-xl text-xs">
+        <button onclick="navigate('hoy')" data-tab="hoy" class="desk-tab tap px-4 py-1.5 rounded-lg font-bold">Hoy</button>
+        <button onclick="navigate('pagos')" data-tab="pagos" class="desk-tab tap px-4 py-1.5 rounded-lg font-bold">Pagos</button>
+        <button onclick="navigate('dinero')" data-tab="dinero" class="desk-tab tap px-4 py-1.5 rounded-lg font-bold">Dinero</button>
+      </nav>
 
-      <div class="pt-3 border-t border-[#263244] space-y-2">
-        <a id="deskSheetLink" href="#" target="_blank" class="hidden tap w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-[#20C997]/15 text-pos border border-[#20C997]/30 text-xs font-bold">
-          <i class="fa-solid fa-file-excel"></i><span>Abrir Google Sheets</span>
+      <div class="flex items-center gap-1.5">
+        <a id="topSheetLink" href="#" target="_blank" class="hidden tap w-9 h-9 rounded-xl bg-[#20C997]/15 text-pos border border-[#20C997]/30 flex items-center justify-center text-xs" title="Abrir Google Sheets">
+          <i class="fa-solid fa-file-excel"></i>
         </a>
-        <button onclick="openMovModal('gasto')" class="tap w-full py-2.5 rounded-xl bg-vio text-[#090D14] font-extrabold text-xs">
-          <i class="fa-solid fa-plus mr-1"></i>Gasto Express
+        <button onclick="openSettingsPanel()" class="tap w-9 h-9 rounded-xl bg-[#151E2B] border border-[#243042] text-muted hover:text-white flex items-center justify-center text-xs" title="Ajustes y Atajo de iPhone">
+          <i class="fa-solid fa-gear"></i>
+        </button>
+        <button onclick="lockNow()" id="btnQuickLock" class="hidden tap w-9 h-9 rounded-xl bg-[#151E2B] border border-[#243042] text-muted hover:text-white flex items-center justify-center text-xs" title="Bloquear">
+          <i class="fa-solid fa-lock"></i>
         </button>
       </div>
-    </aside>
-
-    <!-- CONTENIDO PRINCIPAL -->
-    <div class="flex-1 lg:ml-60 flex flex-col min-w-0 pb-28 lg:pb-12">
-      <header class="sticky top-0 z-20 fp-header px-4 pb-3">
-        <div class="max-w-5xl mx-auto flex justify-between items-center gap-2">
-          <div>
-            <h2 id="pageTitle" class="text-base font-extrabold tracking-tight">Inicio</h2>
-            <div class="flex items-center gap-1.5 mt-0.5">
-              <span id="syncDot" class="w-2 h-2 rounded-full bg-pos"></span>
-              <span id="syncText" class="text-[11px] text-muted">Auto-sync activo</span>
-            </div>
-          </div>
-          <div class="flex items-center gap-2">
-            <button onclick="navigate('escanear')" class="tap px-2.5 py-1.5 rounded-xl bg-[#20C997]/15 text-pos border border-[#20C997]/30 text-xs font-bold flex items-center gap-1.5" title="Escanear ticket con cámara">
-              <i class="fa-solid fa-camera"></i><span class="hidden sm:inline">Ticket</span>
-            </button>
-            <button onclick="navigate('quack')" class="tap px-2.5 py-1.5 rounded-xl bg-[#9B8AFB]/15 text-vio border border-[#9B8AFB]/30 text-xs font-bold flex items-center gap-1.5">
-              <i class="fa-solid fa-wand-magic-sparkles"></i><span class="hidden sm:inline">Quack AI</span>
-            </button>
-            <button onclick="lockNow()" id="btnQuickLock" class="hidden tap w-9 h-9 rounded-xl bg-[#151E2B] border border-[#263244] text-muted hover:text-white flex items-center justify-center text-xs" title="Bloquear">
-              <i class="fa-solid fa-lock"></i>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main id="viewRoot" class="max-w-5xl w-full mx-auto px-4 pt-4 space-y-4"></main>
     </div>
-  </div>
+  </header>
 
-  <!-- NAVEGACIÓN INFERIOR MÓVIL -->
-  <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-30 fp-bottom-nav pt-1.5 px-2">
-    <div class="grid grid-cols-5 items-center text-center">
-      <button onclick="navigate('inicio')" data-mob="inicio" class="mob-btn tap text-vio flex flex-col items-center py-1">
-        <i class="fa-solid fa-house text-base"></i><span class="text-[10px] font-bold mt-0.5">Inicio</span>
+  <!-- CONTENIDO PRINCIPAL (3 PANTALLAS + AJUSTES) -->
+  <main id="viewRoot" class="max-w-3xl mx-auto px-4 pt-4 pb-28 sm:pb-12 space-y-4"></main>
+
+  <!-- NAVEGACIÓN INFERIOR MÓVIL (SOLO 3 PESTAÑAS) -->
+  <nav class="sm:hidden fixed bottom-0 left-0 right-0 z-30 fp-bottom-nav pt-2 px-4">
+    <div class="grid grid-cols-3 items-center text-center max-w-md mx-auto">
+      <button onclick="navigate('hoy')" data-mob="hoy" class="mob-tab tap flex flex-col items-center py-1 text-pos font-bold">
+        <i class="fa-solid fa-bolt text-lg"></i>
+        <span class="text-[11px] mt-0.5">Hoy</span>
       </button>
-      <button onclick="navigate('movimientos')" data-mob="movimientos" class="mob-btn tap text-muted flex flex-col items-center py-1">
-        <i class="fa-solid fa-receipt text-base"></i><span class="text-[10px] mt-0.5">Movs</span>
+      <button onclick="navigate('pagos')" data-mob="pagos" class="mob-tab tap flex flex-col items-center py-1 text-muted">
+        <i class="fa-solid fa-calendar-check text-lg"></i>
+        <span class="text-[11px] mt-0.5">Pagos</span>
       </button>
-      <div class="flex justify-center -mt-7">
-        <button onclick="openMovModal('gasto')" class="tap w-14 h-14 rounded-2xl bg-vio text-[#090D14] shadow-xl flex items-center justify-center text-xl border-4 border-[#090D14]">
-          <i class="fa-solid fa-plus"></i>
-        </button>
-      </div>
-      <button onclick="navigate('cuentas')" data-mob="cuentas" class="mob-btn tap text-muted flex flex-col items-center py-1">
-        <i class="fa-solid fa-wallet text-base"></i><span class="text-[10px] mt-0.5">Cuentas</span>
-      </button>
-      <button onclick="openMobileMenu()" data-mob="mas" class="mob-btn tap text-muted flex flex-col items-center py-1">
-        <i class="fa-solid fa-bars text-base"></i><span class="text-[10px] mt-0.5">Menú</span>
+      <button onclick="navigate('dinero')" data-mob="dinero" class="mob-tab tap flex flex-col items-center py-1 text-muted">
+        <i class="fa-solid fa-wallet text-lg"></i>
+        <span class="text-[11px] mt-0.5">Dinero</span>
       </button>
     </div>
   </nav>
 
-  <!-- MENÚ MÓVIL LIMPIO (SIN DUPLICADOS) -->
-  <div id="mobileMenu" onclick="if(event.target===this)closeModal('mobileMenu')" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm hidden items-end justify-center">
-    <div class="bg-[#101722] border-t border-[#263244] w-full rounded-t-3xl p-5 pb-8 space-y-4 sheet-in">
-      <div class="w-10 h-1 bg-[#263244] rounded-full mx-auto"></div>
-      <div class="grid grid-cols-3 gap-2.5 text-xs">
-        <button onclick="closeModal('mobileMenu');navigate('escanear')" class="tap fp-card p-3.5 flex flex-col items-center gap-2 border-[#20C997]/30"><i class="fa-solid fa-camera text-lg text-pos"></i><span class="font-bold">Escanear Ticket</span></button>
-        <button onclick="closeModal('mobileMenu');navigate('ahorro')" class="tap fp-card p-3.5 flex flex-col items-center gap-2"><i class="fa-solid fa-piggy-bank text-lg text-vio"></i><span class="font-bold">Metas y Presup.</span></button>
-        <button onclick="closeModal('mobileMenu');navigate('suscripciones')" class="tap fp-card p-3.5 flex flex-col items-center gap-2"><i class="fa-solid fa-repeat text-lg text-sky-400"></i><span class="font-bold">Suscripciones</span></button>
-        <button onclick="closeModal('mobileMenu');navigate('analisis')" class="tap fp-card p-3.5 flex flex-col items-center gap-2"><i class="fa-solid fa-chart-line text-lg text-pos"></i><span class="font-bold">Gráficas</span></button>
-        <button onclick="closeModal('mobileMenu');navigate('herramientas')" class="tap fp-card p-3.5 flex flex-col items-center gap-2"><i class="fa-solid fa-toolbox text-lg text-amber-400"></i><span class="font-bold">Herramientas</span></button>
-        <button onclick="closeModal('mobileMenu');navigate('config')" class="tap fp-card p-3.5 flex flex-col items-center gap-2"><i class="fa-solid fa-gear text-lg text-muted"></i><span class="font-bold">Ajustes</span></button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL EXPRESS DE MOVIMIENTO -->
-  <div id="movModal" onclick="if(event.target===this)closeModal('movModal')" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-md hidden items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-[#101722] border border-[#263244] w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 pb-8 sm:pb-5 space-y-3.5 max-h-[92vh] overflow-y-auto sheet-in">
-      <div class="flex justify-between items-center">
-        <div class="flex gap-1.5 text-xs">
-          <button type="button" onclick="setMovType('gasto')" id="mt-gasto" class="tap px-3 py-1.5 rounded-lg font-bold">Gasto</button>
-          <button type="button" onclick="setMovType('ingreso')" id="mt-ingreso" class="tap px-3 py-1.5 rounded-lg font-bold">Ingreso</button>
-          <button type="button" onclick="setMovType('transferencia')" id="mt-transferencia" class="tap px-3 py-1.5 rounded-lg font-bold">Transferir</button>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <button type="button" onclick="closeModal('movModal');navigate('escanear')" class="tap px-2.5 py-1.5 rounded-lg bg-[#20C997]/15 text-pos border border-[#20C997]/30 text-xs font-bold" title="Escanear ticket">
-            <i class="fa-solid fa-camera"></i>
-          </button>
-          <button onclick="closeModal('movModal')" class="w-8 h-8 rounded-full bg-[#151E2B] text-muted">✕</button>
-        </div>
-      </div>
-      <input type="hidden" id="mType" value="gasto">
-
-      <div class="fp-card p-3 space-y-2">
-        <div class="flex items-center justify-center">
-          <span class="text-2xl font-black text-muted mr-1">$</span>
-          <input type="number" inputmode="decimal" id="mAmount" onkeydown="if(event.key==='Enter')saveMovement()" placeholder="0" class="w-full text-center text-4xl font-black bg-transparent focus:outline-none">
-        </div>
-        <div class="flex justify-center flex-wrap gap-1.5 text-[11px]">
-          <button type="button" onclick="addQuickAmt(50)" class="tap px-2.5 py-1 rounded-lg bg-[#101722] border border-[#263244] font-bold">+$50</button>
-          <button type="button" onclick="addQuickAmt(100)" class="tap px-2.5 py-1 rounded-lg bg-[#101722] border border-[#263244] font-bold">+$100</button>
-          <button type="button" onclick="addQuickAmt(200)" class="tap px-2.5 py-1 rounded-lg bg-[#101722] border border-[#263244] font-bold">+$200</button>
-          <button type="button" onclick="addQuickAmt(500)" class="tap px-2.5 py-1 rounded-lg bg-[#101722] border border-[#263244] font-bold">+$500</button>
-          <button type="button" onclick="document.getElementById('mAmount').value=''" class="tap px-2.5 py-1 rounded-lg bg-[#F16B75]/15 text-neg font-bold">Limpiar</button>
-        </div>
-      </div>
-
-      <input type="text" id="mDesc" onkeydown="if(event.key==='Enter')saveMovement()" placeholder="¿En qué fue? (opcional)" class="fp-input w-full px-3.5 py-2.5">
-
-      <div id="mCatWrap" class="space-y-1">
-        <div id="mCatGrid" class="grid grid-cols-4 gap-1.5 text-[10px]"></div>
-        <input type="hidden" id="mCat" value="Comida">
-      </div>
-
-      <div id="mDestWrap" class="hidden space-y-1">
-        <span class="text-[11px] font-bold uppercase text-vio">Cuenta Destino</span>
-        <select id="mDest" class="fp-input w-full px-3 py-2 text-xs"></select>
-      </div>
-
-      <button type="button" onclick="toggleMoreMovFields()" class="w-full text-left text-[11px] font-bold text-muted hover:text-white flex items-center justify-between py-1">
-        <span><i class="fa-solid fa-sliders mr-1"></i>Más opciones (Cuenta, Fecha, Pago deuda, Etiqueta)</span>
-        <i id="moreMovChevron" class="fa-solid fa-chevron-down"></i>
-      </button>
-
-      <div id="moreMovBox" class="hidden space-y-2.5 pt-1 border-t border-[#263244]">
-        <div class="grid grid-cols-3 gap-1.5 text-[11px]">
-          <button type="button" onclick="setMovType('reembolso')" id="mt-reembolso" class="tap py-1.5 rounded-lg font-bold">Reembolso</button>
-          <button type="button" onclick="setMovType('pago_deuda')" id="mt-pago_deuda" class="tap py-1.5 rounded-lg font-bold">Pago Deuda</button>
-          <button type="button" onclick="setMovType('ahorro')" id="mt-ahorro" class="tap py-1.5 rounded-lg font-bold">Ahorro</button>
-        </div>
-        <div class="space-y-1">
-          <span class="text-[10px] font-bold uppercase text-muted">Cuenta</span>
-          <div id="mAcctRow" class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1"></div>
-          <input type="hidden" id="mAcct">
-        </div>
-        <div class="grid grid-cols-2 gap-2 text-xs">
-          <input type="date" id="mDate" class="fp-input px-3 py-2">
-          <input type="text" id="mTag" placeholder="#Etiqueta" class="fp-input px-3 py-2">
-        </div>
-      </div>
-
-      <button onclick="saveMovement()" class="tap w-full py-3.5 rounded-xl bg-vio text-[#090D14] font-black text-sm">Guardar Movimiento</button>
-    </div>
-  </div>
+  <!-- INPUT OCULTO PARA CAPTURAS DE BANCO O TICKETS -->
+  <input type="file" id="bankImageInput" accept="image/*" onchange="handleBankImage(event)" class="hidden">
 
   <script src="js/app.js"></script>
 </body>
