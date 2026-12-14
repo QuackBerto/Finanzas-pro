@@ -1,112 +1,250 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Finanzas Pro">
-  <meta name="theme-color" content="#090D14">
-  <title>Finanzas Pro 3.0</title>
+  <meta name="theme-color" content="#0B0F19">
+  <title>Finanzas Pro 4.0</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
   <link rel="stylesheet" href="css/theme.css">
 </head>
 <body class="min-h-screen overflow-x-hidden">
 
   <!-- TOAST CON ACCIÓN DESHACER -->
-  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 -translate-y-28 opacity-0 z-[80] transition-all duration-200 max-w-[92vw]">
-    <div class="px-4 py-2.5 rounded-xl bg-[#151E2B] border border-[#243042] shadow-2xl text-xs font-bold flex items-center gap-3">
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 -translate-y-28 opacity-0 z-[90] transition-all duration-200 max-w-[92vw] no-print">
+    <div class="fp-card px-4 py-2.5 text-xs font-bold flex items-center gap-3">
       <div class="flex items-center gap-2">
         <i id="toastIcon" class="fa-solid fa-circle-check text-pos"></i>
         <span id="toastText">Listo</span>
       </div>
-      <button id="toastUndoBtn" onclick="undoLastAction()" class="hidden tap px-2 py-1 rounded-lg bg-[#9B8AFB]/20 text-vio font-black text-[11px]">Deshacer</button>
+      <button id="toastUndoBtn" onclick="undoLastAction()" class="hidden tap px-2.5 py-1 rounded-lg bg-vio-soft text-vio font-extrabold text-[11px]">Deshacer</button>
     </div>
   </div>
 
-  <!-- PANTALLA DE BLOQUEO (OPCIONAL: PIN + FACE ID) -->
-  <div id="lockScreen" class="fixed inset-0 z-[70] bg-[#090D14]/98 backdrop-blur-xl hidden flex-col items-center justify-center p-6">
-    <div class="fp-card p-7 w-full max-w-xs text-center space-y-4">
-      <div class="w-14 h-14 mx-auto rounded-2xl bg-[#20C997]/15 border border-[#20C997]/30 text-pos flex items-center justify-center text-2xl">
+  <!-- PANTALLA DE BLOQUEO (PIN + FACE ID) -->
+  <div id="lockScreen" class="fixed inset-0 z-[80] hidden flex-col items-center justify-center p-6 no-print" style="background: var(--bg-main);">
+    <div class="fp-card p-7 w-full max-w-xs text-center space-y-4 sheet-in">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-vio-soft text-vio flex items-center justify-center text-2xl">
         <i class="fa-solid fa-shield-halved"></i>
       </div>
       <div>
         <h2 class="text-lg font-extrabold">Finanzas Pro</h2>
-        <p class="text-xs text-muted mt-1">PIN de 6 dígitos o Face ID</p>
+        <p class="text-xs text-muted mt-1">Ingresa tu PIN de 6 dígitos o usa Face ID</p>
       </div>
       <input type="password" inputmode="numeric" maxlength="6" id="pinUnlockInput" onkeydown="if(event.key==='Enter')unlockWithPin()" placeholder="••••••" class="fp-input w-full text-center tracking-[0.5em] font-black py-3">
       <p id="pinError" class="text-xs text-neg hidden"></p>
-      <button onclick="unlockWithPin()" class="tap w-full py-3 rounded-xl bg-vio text-[#090D14] font-extrabold text-sm">Entrar con PIN</button>
-      <button id="btnBioUnlock" onclick="unlockWithBiometrics()" class="hidden tap w-full py-3 rounded-xl bg-[#20C997]/15 text-pos border border-[#20C997]/30 font-extrabold text-sm flex items-center justify-center gap-2">
-        <i class="fa-solid fa-face-smile"></i><span>Usar Face ID</span>
+      <button onclick="unlockWithPin()" class="tap fp-btn-primary w-full py-3 text-sm">Desbloquear con PIN</button>
+      <button id="btnBioUnlock" onclick="unlockWithBiometrics()" class="hidden tap w-full py-3 rounded-xl bg-pos-soft text-pos font-extrabold text-sm flex items-center justify-center gap-2">
+        <i class="fa-solid fa-face-smile"></i><span>Desbloquear con Face ID</span>
       </button>
     </div>
   </div>
 
-  <!-- HEADER COMPACTO -->
-  <header class="sticky top-0 z-20 fp-header px-4 pb-3">
-    <div class="max-w-3xl mx-auto flex justify-between items-center gap-3">
-      <div class="flex items-center gap-3">
-        <div class="w-8 h-8 rounded-xl bg-[#20C997]/15 border border-[#20C997]/30 text-pos flex items-center justify-center text-sm">
-          <i class="fa-solid fa-bolt"></i>
+  <!-- MODAL DE CONFIRMACIÓN SEGURA -->
+  <div id="confirmModal" onclick="if(event.target===this)closeConfirmModal(false)" class="fixed inset-0 z-[85] bg-black/65 backdrop-blur-sm hidden items-center justify-center p-4 no-print">
+    <div class="fp-card p-5 w-full max-w-sm space-y-4 sheet-in">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-xl bg-neg-soft text-neg flex items-center justify-center shrink-0">
+          <i class="fa-solid fa-triangle-exclamation"></i>
         </div>
         <div>
-          <h1 class="text-sm font-extrabold leading-tight">Finanzas Pro <span class="text-[10px] text-pos font-bold">3.0</span></h1>
-          <div class="flex items-center gap-1.5 mt-0.5">
-            <span id="syncDot" class="w-2 h-2 rounded-full bg-pos"></span>
-            <span id="syncText" class="text-[11px] text-muted">Listo</span>
-          </div>
+          <h3 id="confirmTitle" class="font-extrabold text-sm">Confirmar acción</h3>
+          <p id="confirmMsg" class="text-xs text-muted mt-1"></p>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 text-xs">
+        <button onclick="closeConfirmModal(false)" class="tap fp-btn-ghost px-4 py-2">Cancelar</button>
+        <button id="confirmOkBtn" onclick="closeConfirmModal(true)" class="tap fp-btn-neg px-4 py-2">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE REGISTRO RÁPIDO / EDICIÓN DE MOVIMIENTO -->
+  <div id="movModal" onclick="if(event.target===this)closeMovModal()" class="fixed inset-0 z-[70] bg-black/70 backdrop-blur-sm hidden items-end sm:items-center justify-center p-0 sm:p-4 no-print">
+    <div class="fp-card w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl p-5 pb-7 sm:pb-5 space-y-3.5 max-h-[94vh] overflow-y-auto sheet-in" style="background: var(--bg-sec);">
+      <div class="flex justify-between items-center gap-2">
+        <div class="flex gap-1 text-xs flex-wrap">
+          <button type="button" onclick="setMovFormType('gasto')" id="mt-gasto" class="tap px-3 py-1.5 rounded-lg font-bold">Gasto</button>
+          <button type="button" onclick="setMovFormType('ingreso')" id="mt-ingreso" class="tap px-3 py-1.5 rounded-lg font-bold">Ingreso</button>
+          <button type="button" onclick="setMovFormType('transferencia')" id="mt-transferencia" class="tap px-3 py-1.5 rounded-lg font-bold">Transferir</button>
+          <button type="button" onclick="setMovFormType('pago_tarjeta')" id="mt-pago_tarjeta" class="tap px-3 py-1.5 rounded-lg font-bold">Pago TC</button>
+        </div>
+        <button onclick="closeMovModal()" class="tap w-8 h-8 rounded-full fp-soft text-muted">✕</button>
+      </div>
+      <input type="hidden" id="mEditId" value="">
+      <input type="hidden" id="mType" value="gasto">
+
+      <!-- IMPORTE PRINCIPAL -->
+      <div class="fp-soft p-3 space-y-2">
+        <div class="flex items-center justify-center">
+          <span id="mCurrSymbol" class="text-2xl font-black text-muted mr-1">$</span>
+          <input type="text" inputmode="decimal" id="mAmount" placeholder="0.00" oninput="onAmountTyped()" onkeydown="if(event.key==='Enter')saveMovementFromModal()" class="w-full text-center text-4xl font-black bg-transparent focus:outline-none">
+        </div>
+        <div class="flex justify-center flex-wrap gap-1.5 text-[11px]">
+          <button type="button" onclick="addQuickAmount(50)" class="tap px-2.5 py-1 rounded-lg fp-card font-bold">+$50</button>
+          <button type="button" onclick="addQuickAmount(100)" class="tap px-2.5 py-1 rounded-lg fp-card font-bold">+$100</button>
+          <button type="button" onclick="addQuickAmount(200)" class="tap px-2.5 py-1 rounded-lg fp-card font-bold">+$200</button>
+          <button type="button" onclick="addQuickAmount(500)" class="tap px-2.5 py-1 rounded-lg fp-card font-bold">+$500</button>
+          <button type="button" onclick="toggleTouchKeypad()" class="tap px-2.5 py-1 rounded-lg bg-vio-soft text-vio font-bold"><i class="fa-solid fa-calculator mr-1"></i>Teclado</button>
+        </div>
+        <!-- TECLADO NUMÉRICO OPTIMIZADO PARA CELULAR -->
+        <div id="touchKeypad" class="hidden grid grid-cols-3 gap-1.5 pt-2">
+          <button type="button" onclick="keypadPress('7')" class="tap numpad-key">7</button>
+          <button type="button" onclick="keypadPress('8')" class="tap numpad-key">8</button>
+          <button type="button" onclick="keypadPress('9')" class="tap numpad-key">9</button>
+          <button type="button" onclick="keypadPress('4')" class="tap numpad-key">4</button>
+          <button type="button" onclick="keypadPress('5')" class="tap numpad-key">5</button>
+          <button type="button" onclick="keypadPress('6')" class="tap numpad-key">6</button>
+          <button type="button" onclick="keypadPress('1')" class="tap numpad-key">1</button>
+          <button type="button" onclick="keypadPress('2')" class="tap numpad-key">2</button>
+          <button type="button" onclick="keypadPress('3')" class="tap numpad-key">3</button>
+          <button type="button" onclick="keypadPress('.')" class="tap numpad-key">.</button>
+          <button type="button" onclick="keypadPress('0')" class="tap numpad-key">0</button>
+          <button type="button" onclick="keypadPress('back')" class="tap numpad-key text-neg"><i class="fa-solid fa-delete-left"></i></button>
         </div>
       </div>
 
-      <!-- PESTAÑAS EN PC (ARRIBA) -->
-      <nav class="hidden sm:flex items-center gap-1 bg-[#101722] border border-[#243042] p-1 rounded-xl text-xs">
-        <button onclick="navigate('hoy')" data-tab="hoy" class="desk-tab tap px-4 py-1.5 rounded-lg font-bold">Hoy</button>
-        <button onclick="navigate('pagos')" data-tab="pagos" class="desk-tab tap px-4 py-1.5 rounded-lg font-bold">Pagos</button>
-        <button onclick="navigate('dinero')" data-tab="dinero" class="desk-tab tap px-4 py-1.5 rounded-lg font-bold">Dinero</button>
-      </nav>
+      <!-- DESCRIPCIÓN OPCIONAL CON AUTOCOMPLETADO INTELIGENTE -->
+      <div class="relative">
+        <input type="text" id="mDesc" list="descSuggestions" oninput="onDescAutoCategory(this.value)" onkeydown="if(event.key==='Enter')saveMovementFromModal()" placeholder="Descripción opcional (ej. Tacos, Pemex, CFE...)" class="fp-input w-full px-3.5 py-2.5">
+        <datalist id="descSuggestions"></datalist>
+      </div>
 
-      <div class="flex items-center gap-1.5">
-        <a id="topSheetLink" href="#" target="_blank" class="hidden tap w-9 h-9 rounded-xl bg-[#20C997]/15 text-pos border border-[#20C997]/30 flex items-center justify-center text-xs" title="Abrir Google Sheets">
-          <i class="fa-solid fa-file-excel"></i>
-        </a>
-        <button onclick="openSettingsPanel()" class="tap w-9 h-9 rounded-xl bg-[#151E2B] border border-[#243042] text-muted hover:text-white flex items-center justify-center text-xs" title="Ajustes y Atajo de iPhone">
-          <i class="fa-solid fa-gear"></i>
+      <!-- CATEGORÍAS VISUALES -->
+      <div id="mCatWrap" class="space-y-1.5">
+        <div class="flex justify-between items-center">
+          <span class="text-[11px] font-bold uppercase text-muted">Categoría</span>
+          <select id="mSubCat" class="hidden fp-input px-2 py-1 text-[11px]"></select>
+        </div>
+        <div id="mCatGrid" class="grid grid-cols-4 gap-1.5 text-[10px]"></div>
+        <input type="hidden" id="mCat" value="Alimentación">
+      </div>
+
+      <!-- CUENTA ORIGEN -->
+      <div class="space-y-1">
+        <span id="mAcctLabel" class="text-[11px] font-bold uppercase text-muted">Cuenta</span>
+        <div id="mAcctRow" class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1"></div>
+        <input type="hidden" id="mAcct" value="">
+      </div>
+
+      <!-- CUENTA DESTINO (TRANSFERENCIA / PAGO TC) -->
+      <div id="mDestWrap" class="hidden space-y-1">
+        <span id="mDestLabel" class="text-[11px] font-bold uppercase text-vio">Cuenta Destino</span>
+        <select id="mDest" class="fp-input w-full px-3 py-2 text-xs"></select>
+      </div>
+
+      <!-- FECHA COLAPSADA (SOLO SI NECESITA CAMBIARLA) + GUARDAR COMO FAVORITO -->
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <button type="button" onclick="document.getElementById('mDateRow').classList.toggle('hidden')" class="tap px-3 py-1.5 rounded-lg fp-soft text-muted font-bold">
+          <i class="fa-regular fa-calendar mr-1"></i><span id="mDateBadge">Hoy</span>
         </button>
-        <button onclick="lockNow()" id="btnQuickLock" class="hidden tap w-9 h-9 rounded-xl bg-[#151E2B] border border-[#243042] text-muted hover:text-white flex items-center justify-center text-xs" title="Bloquear">
-          <i class="fa-solid fa-lock"></i>
+        <label class="flex items-center gap-1.5 text-muted cursor-pointer">
+          <input type="checkbox" id="mSaveFav" class="accent-[#6366F1]">
+          <span>Guardar como favorito</span>
+        </label>
+      </div>
+      <div id="mDateRow" class="hidden grid grid-cols-2 gap-2 text-xs">
+        <input type="date" id="mDate" onchange="document.getElementById('mDateBadge').innerText = this.value || 'Hoy'" class="fp-input px-3 py-2">
+        <input type="text" id="mNota" placeholder="Nota o #etiqueta" class="fp-input px-3 py-2">
+      </div>
+
+      <button id="mSubmitBtn" onclick="saveMovementFromModal()" class="tap fp-btn-primary w-full py-3.5 text-sm font-extrabold">Guardar Movimiento</button>
+    </div>
+  </div>
+
+  <!-- LAYOUT PRINCIPAL -->
+  <div class="flex min-h-screen">
+    <!-- BARRA LATERAL ESCRITORIO (5 SECCIONES PRINCIPALES + CONFIGURACIÓN) -->
+    <aside class="hidden lg:flex flex-col w-64 fp-sidebar p-4 fixed inset-y-0 left-0 z-30 no-print">
+      <div class="flex items-center gap-3 px-2 mb-6">
+        <div class="w-10 h-10 rounded-xl bg-pos-soft text-pos flex items-center justify-center text-lg">
+          <i class="fa-solid fa-wallet"></i>
+        </div>
+        <div>
+          <h1 class="font-extrabold text-sm leading-tight">Finanzas Pro</h1>
+          <span class="text-[10px] text-pos font-bold uppercase tracking-wider">v4.0 • México</span>
+        </div>
+      </div>
+
+      <nav id="deskNav" class="space-y-1 flex-1 text-sm"></nav>
+
+      <div class="pt-3 border-t border-fp space-y-2">
+        <button onclick="openMovModal('gasto')" class="tap fp-btn-primary w-full py-2.5 text-xs flex items-center justify-center gap-2">
+          <i class="fa-solid fa-plus"></i><span>Registrar Rápido</span>
+        </button>
+        <button onclick="navigate('config')" class="fp-nav-btn tap w-full flex items-center gap-3 px-3 py-2 text-xs" id="deskConfigBtn">
+          <i class="fa-solid fa-gear w-5 text-center"></i><span>Configuración</span>
         </button>
       </div>
+    </aside>
+
+    <!-- ÁREA DE CONTENIDO -->
+    <div class="flex-1 lg:ml-64 flex flex-col min-w-0 pb-24 lg:pb-12">
+      <header class="sticky top-0 z-20 fp-header px-4 pb-3 no-print">
+        <div class="max-w-6xl mx-auto flex justify-between items-center gap-2">
+          <div>
+            <h2 id="pageTitle" class="text-base font-extrabold tracking-tight">Inicio</h2>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span id="syncDot" class="w-2 h-2 rounded-full bg-pos"></span>
+              <span id="syncText" class="text-[11px] text-muted">Listo</span>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button onclick="triggerBankScreenshot()" class="tap px-2.5 py-2 rounded-xl fp-soft text-pos text-xs font-bold flex items-center gap-1.5" title="Escanear ticket o captura de banco">
+              <i class="fa-solid fa-camera"></i><span class="hidden sm:inline">Escanear</span>
+            </button>
+            <button onclick="toggleTheme()" id="themeToggleBtn" class="tap w-9 h-9 rounded-xl fp-soft text-muted hover:text-vio flex items-center justify-center text-xs" title="Cambiar modo oscuro/claro">
+              <i class="fa-solid fa-sun"></i>
+            </button>
+            <a id="topSheetLink" href="#" target="_blank" class="hidden tap w-9 h-9 rounded-xl bg-pos-soft text-pos flex items-center justify-center text-xs" title="Abrir Google Sheets">
+              <i class="fa-solid fa-file-excel"></i>
+            </a>
+            <button onclick="navigate('config')" class="lg:hidden tap w-9 h-9 rounded-xl fp-soft text-muted flex items-center justify-center text-xs" title="Configuración">
+              <i class="fa-solid fa-gear"></i>
+            </button>
+            <button onclick="lockNow()" id="btnQuickLock" class="hidden tap w-9 h-9 rounded-xl fp-soft text-muted hover:text-neg flex items-center justify-center text-xs" title="Bloquear sesión">
+              <i class="fa-solid fa-lock"></i>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main id="viewRoot" class="max-w-6xl w-full mx-auto px-4 pt-4 space-y-4"></main>
     </div>
-  </header>
+  </div>
 
-  <!-- CONTENIDO PRINCIPAL (3 PANTALLAS + AJUSTES) -->
-  <main id="viewRoot" class="max-w-3xl mx-auto px-4 pt-4 pb-28 sm:pb-12 space-y-4"></main>
+  <!-- BOTÓN FLOTANTE RAPID-ADD EN MÓVIL -->
+  <button onclick="openMovModal('gasto')" class="lg:hidden fixed right-4 bottom-20 z-30 tap w-14 h-14 rounded-2xl fp-btn-primary shadow-2xl flex items-center justify-center text-xl no-print" title="Registrar movimiento rápido">
+    <i class="fa-solid fa-plus"></i>
+  </button>
 
-  <!-- NAVEGACIÓN INFERIOR MÓVIL (SOLO 3 PESTAÑAS) -->
-  <nav class="sm:hidden fixed bottom-0 left-0 right-0 z-30 fp-bottom-nav pt-2 px-4">
-    <div class="grid grid-cols-3 items-center text-center max-w-md mx-auto">
-      <button onclick="navigate('hoy')" data-mob="hoy" class="mob-tab tap flex flex-col items-center py-1 text-pos font-bold">
-        <i class="fa-solid fa-bolt text-lg"></i>
-        <span class="text-[11px] mt-0.5">Hoy</span>
-      </button>
-      <button onclick="navigate('pagos')" data-mob="pagos" class="mob-tab tap flex flex-col items-center py-1 text-muted">
-        <i class="fa-solid fa-calendar-check text-lg"></i>
-        <span class="text-[11px] mt-0.5">Pagos</span>
-      </button>
-      <button onclick="navigate('dinero')" data-mob="dinero" class="mob-tab tap flex flex-col items-center py-1 text-muted">
-        <i class="fa-solid fa-wallet text-lg"></i>
-        <span class="text-[11px] mt-0.5">Dinero</span>
-      </button>
+  <!-- NAVEGACIÓN INFERIOR MÓVIL (5 SECCIONES EXACTAS) -->
+  <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-30 fp-bottom-nav pt-1.5 px-1 no-print">
+    <div class="grid grid-cols-5 items-center text-center">
+      <button onclick="navigate('inicio')" data-mob="inicio" class="mob-btn tap text-vio flex flex-col items-center py-1"><i class="fa-solid fa-house text-base"></i><span class="text-[10px] font-bold mt-0.5">Inicio</span></button>
+      <button onclick="navigate('movimientos')" data-mob="movimientos" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-right-left text-base"></i><span class="text-[10px] mt-0.5">Movs</span></button>
+      <button onclick="navigate('presupuesto')" data-mob="presupuesto" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-sliders text-base"></i><span class="text-[10px] mt-0.5">Presup.</span></button>
+      <button onclick="navigate('ahorro')" data-mob="ahorro" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-piggy-bank text-base"></i><span class="text-[10px] mt-0.5">Ahorro</span></button>
+      <button onclick="navigate('analisis')" data-mob="analisis" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-chart-pie text-base"></i><span class="text-[10px] mt-0.5">Análisis</span></button>
     </div>
   </nav>
 
-  <!-- INPUT OCULTO PARA CAPTURAS DE BANCO O TICKETS -->
+  <!-- INPUTS OCULTOS PARA IMPORTAR RESPALDO JSON Y ESCÁNER DE TICKETS/BANCO -->
   <input type="file" id="bankImageInput" accept="image/*" onchange="handleBankImage(event)" class="hidden">
+  <input type="file" id="restoreJsonInput" accept=".json,application/json" onchange="handleRestoreBackupFile(event)" class="hidden">
 
+  <!-- MÓDULOS DE APLICACIÓN -->
+  <script src="js/engine.js"></script>
+  <script src="js/sync.js"></script>
+  <script src="js/views.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
