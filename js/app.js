@@ -25,6 +25,7 @@ const ui = {
   pendingAIResult: null,
   rescuePlan: null,
   loadingBriefing: false,
+  triggersStatus: '',
   isListening: false,
   aiMessages: []
 };
@@ -1177,6 +1178,82 @@ function confirmImportedBatch() {
   ui.importedPreview = null;
   saveDB(); render();
   toast(`${sel.length} movimiento(s) importado(s)`, false, true);
+}
+
+
+// ==================== GESTIÓN DE BANDEJA GMAIL Y CONFIG DE AUTOMATIZACIONES ====================
+function saveAutoConfig() {
+  db.config.emailReporte = (document.getElementById('autoEmail')?.value || '').trim();
+  db.config.reporteFrecuencia = document.getElementById('autoFreq')?.value || 'ambos';
+  db.config.gmailAutoConfirm = document.getElementById('autoGmailMode')?.value === 'auto';
+  db.config.gmailBancosExtra = (document.getElementById('autoExtra')?.value || '').trim();
+  logChange(db, 'Automatización', `Reporte: ${db.config.reporteFrecuencia} • Gmail: ${db.config.gmailAutoConfirm ? 'Directo' : 'Por confirmar'}`);
+  saveDB(true);
+  render();
+  toast('Preferencias de automatización guardadas');
+}
+
+function confirmGmailPending(id) {
+  const idx = (db.pendientesGmail || []).findIndex(x => x.id === Number(id));
+  if (idx === -1) return;
+  const item = db.pendientesGmail[idx];
+  const selAcct = document.getElementById(`gmAcct-${item.id}`);
+  const cuentaId = Number(selAcct ? selAcct.value : (item.cuentaSugeridaId || db.config.cuentaPrincipalId || db.cuentas[0].id));
+  const movId = uid();
+  db.movimientos.unshift({
+    id: movId,
+    fecha: item.fecha || hoy(),
+    tipo: item.tipo === 'ingreso' ? 'ingreso' : 'gasto',
+    montoCents: Number(item.montoCents || 0),
+    categoria: mapLegacyCategory(item.categoria) || suggestCategoryForText(item.descripcion || '') || 'Otros',
+    subcategoria: '',
+    descripcion: item.descripcion || 'Movimiento bancario',
+    cuentaId,
+    cuentaDestinoId: null,
+    nota: item.banco ? 'gmail-' + item.banco.toLowerCase() : 'gmail'
+  });
+  db.pendientesGmail.splice(idx, 1);
+  lastUndoIds = [movId];
+  saveDB();
+  render();
+  toast(`Confirmado: ${item.descripcion} (${fmtCents(item.montoCents)})`, false, true);
+  if (item.tipo !== 'ingreso') checkBudgetThresholdToast(item.categoria);
+}
+
+function confirmAllGmailPending() {
+  const list = [...(db.pendientesGmail || [])];
+  if (!list.length) return;
+  const createdIds = [];
+  list.forEach(item => {
+    const selAcct = document.getElementById(`gmAcct-${item.id}`);
+    const cuentaId = Number(selAcct ? selAcct.value : (item.cuentaSugeridaId || db.config.cuentaPrincipalId || db.cuentas[0].id));
+    const movId = uid();
+    db.movimientos.unshift({
+      id: movId,
+      fecha: item.fecha || hoy(),
+      tipo: item.tipo === 'ingreso' ? 'ingreso' : 'gasto',
+      montoCents: Number(item.montoCents || 0),
+      categoria: mapLegacyCategory(item.categoria) || suggestCategoryForText(item.descripcion || '') || 'Otros',
+      subcategoria: '',
+      descripcion: item.descripcion || 'Movimiento bancario',
+      cuentaId,
+      cuentaDestinoId: null,
+      nota: item.banco ? 'gmail-' + item.banco.toLowerCase() : 'gmail'
+    });
+    createdIds.push(movId);
+  });
+  db.pendientesGmail = [];
+  lastUndoIds = createdIds;
+  saveDB();
+  render();
+  toast(`${createdIds.length} movimiento(s) de Gmail confirmado(s)`, false, true);
+}
+
+function discardGmailPending(id) {
+  db.pendientesGmail = (db.pendientesGmail || []).filter(x => x.id !== Number(id));
+  saveDB();
+  render();
+  toast('Notificación descartada');
 }
 
 // ==================== EVENTOS GLOBALES Y ARRANQUE ====================

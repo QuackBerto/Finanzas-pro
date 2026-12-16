@@ -509,3 +509,101 @@ function exportReportPDF(reportType) {
   win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>${esc(rep.title)} — Finanzas Pro</title><style>body{font-family:-apple-system,Inter,sans-serif;padding:28px;color:#0F172A;background:#fff}h1{font-size:20px;margin:0 0 4px}.sub{font-size:12px;color:#64748B;margin-bottom:18px}table{width:100%;border-collapse:collapse;font-size:12px}th{background:#0F172A;color:#fff;text-align:left;padding:8px 10px}td{border-bottom:1px solid #E2E8F0;padding:7px 10px}tr:nth-child(even){background:#F8FAFC}</style></head><body><h1>Finanzas Pro — ${esc(rep.title)}</h1><div class="sub">Generado el ${new Date().toLocaleString('es-MX')} • Moneda: ${getCurrencyCode()}</div><table><thead><tr>${rep.headers.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rowsHtml || '<tr><td colspan="6">Sin registros.</td></tr>'}</tbody></table><script>window.onload=function(){window.print();}</script></body></html>`);
   win.document.close();
 }
+
+
+// ==================== AUTOMATIZACIONES: LECTOR GMAIL Y REPORTES POR CORREO ====================
+async function scanGmailNow(dias = 3) {
+  const out = document.getElementById('autoDiagResult');
+  if (out) { out.classList.remove('hidden'); out.innerText = 'Revisando notificaciones bancarias en Gmail...'; }
+  toast('Revisando correos bancarios en Gmail...');
+  try {
+    // Asegura guardar primero si hay cambios pendientes para no pisar datos
+    if (getSyncQueue().length > 0) await flushOfflineQueue(false);
+    const res = await apiCall('POST', { action: 'scan_gmail', dias: dias });
+    if (res.locked) return showLock();
+    if (res.ok) {
+      if (res.data) {
+        db = normalizeDB(JSON.parse(res.data));
+        localStorage.setItem(CACHE_KEY, JSON.stringify(db));
+      }
+      const msg = res.encontrados > 0
+        ? `Gmail revisado (${res.modelUsed || 'IA'}): ${res.encontrados} movimiento(s) detectado(s)${res.modoAuto ? ' y registrado(s)' : ' en tu bandeja Por confirmar'}.`
+        : `Gmail revisado: sin cargos bancarios nuevos en los últimos ${dias} días.`;
+      if (out) { out.classList.remove('hidden'); out.innerText = msg; }
+      render();
+      toast(res.encontrados > 0 ? `${res.encontrados} movimiento(s) nuevo(s) de Gmail` : 'Sin cargos nuevos en Gmail');
+    } else {
+      const errMsg = res.error || 'Publica Codigo.gs v5.1 y ejecuta autorizarYActivarTodo() en Apps Script.';
+      if (out) { out.classList.remove('hidden'); out.innerText = 'Error Gmail: ' + errMsg; }
+      toast('Error revisando Gmail', true);
+    }
+  } catch (err) {
+    if (out) { out.classList.remove('hidden'); out.innerText = 'Error de red: ' + err.message; }
+    toast('Error conectando con Apps Script', true);
+  }
+}
+
+async function sendTestEmailReport() {
+  const out = document.getElementById('autoDiagResult');
+  if (out) { out.classList.remove('hidden'); out.innerText = 'Generando y enviando reporte del contador a tu correo...'; }
+  toast('Generando reporte por correo...');
+  try {
+    if (getSyncQueue().length > 0) await flushOfflineQueue(false);
+    const res = await apiCall('POST', { action: 'send_email_report' });
+    if (res.locked) return showLock();
+    if (res.ok) {
+      const msg = `Reporte enviado a ${res.to || 'tu correo'} (${res.modelUsed || 'Resumen local'}).`;
+      if (out) { out.classList.remove('hidden'); out.innerText = msg; }
+      toast('Reporte enviado a tu correo');
+    } else {
+      const errMsg = res.error || 'Publica Codigo.gs v5.1 y ejecuta autorizarYActivarTodo() para dar permiso a MailApp.';
+      if (out) { out.classList.remove('hidden'); out.innerText = 'Error al enviar correo: ' + errMsg; }
+      toast('No se pudo enviar el reporte', true);
+    }
+  } catch (err) {
+    if (out) { out.classList.remove('hidden'); out.innerText = 'Error de red: ' + err.message; }
+    toast('Error de conexión', true);
+  }
+}
+
+async function setupBackendTriggers() {
+  const out = document.getElementById('autoDiagResult');
+  if (out) { out.classList.remove('hidden'); out.innerText = 'Activando lector de Gmail cada hora y reporte automático...'; }
+  try {
+    if (getSyncQueue().length > 0) await flushOfflineQueue(false);
+    const res = await apiCall('POST', { action: 'setup_triggers' });
+    if (res.locked) return showLock();
+    if (res.ok) {
+      ui.triggersStatus = res.statusText || 'Activos (Gmail c/hora + Reporte 8:00 PM)';
+      if (out) { out.classList.remove('hidden'); out.innerText = 'Automatizaciones activadas: ' + ui.triggersStatus; }
+      toast('Automatizaciones activadas');
+      render();
+    } else {
+      if (out) { out.classList.remove('hidden'); out.innerText = 'Permiso requerido: abre Google Apps Script, selecciona "autorizarYActivarTodo" y pulsa Ejecutar una sola vez. Detalle: ' + (res.error || ''); }
+      toast('Ejecuta autorizarYActivarTodo en Apps Script', true);
+    }
+  } catch (err) {
+    if (out) { out.classList.remove('hidden'); out.innerText = 'Error de red: ' + err.message; }
+    toast('Error activando automatizaciones', true);
+  }
+}
+
+async function removeBackendTriggers() {
+  const out = document.getElementById('autoDiagResult');
+  if (out) { out.classList.remove('hidden'); out.innerText = 'Pausando automatizaciones...'; }
+  try {
+    const res = await apiCall('POST', { action: 'remove_triggers' });
+    if (res.locked) return showLock();
+    if (res.ok) {
+      ui.triggersStatus = 'Pausadas';
+      if (out) { out.classList.remove('hidden'); out.innerText = 'Automatizaciones en segundo plano pausadas.'; }
+      toast('Automatizaciones pausadas');
+      render();
+    } else {
+      if (out) { out.classList.remove('hidden'); out.innerText = res.error || 'No se pudieron pausar.'; }
+      toast('Error pausando automatizaciones', true);
+    }
+  } catch (err) {
+    if (out) { out.classList.remove('hidden'); out.innerText = 'Error de red: ' + err.message; }
+  }
+}

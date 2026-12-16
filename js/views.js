@@ -49,6 +49,7 @@ function renderInicio() {
 
   const importCard = ui.importedPreview ? renderImportedBatchCard() : '';
   const aiActionCard = ui.pendingAIResult ? renderPendingAIActionCard() : '';
+  const gmailInboxCard = (db.pendientesGmail && db.pendientesGmail.length) ? renderGmailInboxCard() : '';
 
   const alertasHtml = s.alertas.length ? `
     <div class="fp-card p-3.5 space-y-2 border-l-4" style="border-left-color: var(--amber);">
@@ -98,6 +99,7 @@ function renderInicio() {
 
     ${aiActionCard}
     ${importCard}
+    ${gmailInboxCard}
 
     <!-- 2. HERO EJECUTIVO + SEMÁFORO FINANCIERO (SCORE 0–100) -->
     <div class="fp-hero p-5 sm:p-6 space-y-5">
@@ -291,6 +293,49 @@ function renderPendingAIActionCard() {
           <button onclick="confirmPendingAIActions()" class="tap fp-btn-pos px-4 py-2">Confirmar y aplicar (${r.acciones.length})</button>
         </div>
       ` : ''}
+    </div>
+  `;
+}
+
+
+function renderGmailInboxCard() {
+  const list = db.pendientesGmail || [];
+  return `
+    <div class="fp-card p-4 space-y-3 text-xs border-l-4" style="border-left-color: var(--green);">
+      <div class="flex flex-wrap justify-between items-center gap-2">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-envelope-open-text text-pos"></i>
+          <strong class="font-extrabold">Detectados en tu Gmail (${list.length})</strong>
+          <span class="px-2 py-0.5 rounded-full bg-pos-soft text-pos text-[10px] font-bold">Por confirmar</span>
+        </div>
+        <div class="flex gap-1.5">
+          <button onclick="scanGmailNow(3)" class="tap px-2.5 py-1 rounded-lg fp-soft text-muted font-bold text-[11px]" title="Buscar correos nuevos"><i class="fa-solid fa-arrows-rotate"></i></button>
+          <button onclick="confirmAllGmailPending()" class="tap px-3 py-1 rounded-lg fp-btn-pos text-[11px]">Confirmar todos</button>
+        </div>
+      </div>
+      <div class="fp-divider max-h-64 overflow-y-auto">
+        ${list.map(item => `
+          <div class="py-2.5 flex flex-wrap justify-between items-center gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <strong class="truncate">${esc(item.descripcion)}</strong>
+                ${item.banco ? `<span class="px-1.5 py-0.5 rounded bg-vio-soft text-vio text-[10px] font-bold">${esc(item.banco)}</span>` : ''}
+              </div>
+              <div class="flex items-center gap-2 mt-1 text-[10px] text-muted flex-wrap">
+                <span>${esc(item.fecha)} • ${esc(item.categoria)}</span>
+                <select id="gmAcct-${item.id}" class="fp-input px-2 py-0.5 text-[10px]">
+                  ${db.cuentas.map(c => `<option value="${c.id}" ${Number(item.cuentaSugeridaId || db.config.cuentaPrincipalId) === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <strong class="tabular-nums text-sm mr-1 ${item.tipo === 'ingreso' ? 'text-pos' : 'text-neg'}">${item.tipo === 'ingreso' ? '+' : '-'}${fmtCents(item.montoCents)}</strong>
+              <button onclick="confirmGmailPending(${item.id})" class="tap w-8 h-8 rounded-lg bg-pos-soft text-pos font-black" title="Confirmar y registrar"><i class="fa-solid fa-check"></i></button>
+              <button onclick="discardGmailPending(${item.id})" class="tap w-8 h-8 rounded-lg bg-neg-soft text-neg font-black" title="Descartar"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
     </div>
   `;
 }
@@ -1074,6 +1119,56 @@ function renderConfig() {
           <div class="flex justify-between gap-2"><span class="truncate"><strong>URL:</strong> ${esc(API_URL)}</span><button onclick="copyText(API_URL,'URL copiada')" class="text-pos font-bold shrink-0">Copiar</button></div>
           <div class="flex justify-between gap-2"><span class="truncate"><strong>Key:</strong> ${shortcutKey ? esc(shortcutKey) : 'Genera tu llave'}</span>${shortcutKey ? `<button onclick="copyText(shortcutKey,'Llave copiada')" class="text-pos font-bold shrink-0">Copiar</button>` : ''}</div>
         </div>
+      </div>
+
+      <!-- Automatizaciones: Lector Bancario Gmail y Reportes por Correo -->
+      <div class="fp-card p-4 space-y-3 lg:col-span-2 border-l-4" style="border-left-color: var(--green);">
+        <div class="flex flex-wrap justify-between items-center gap-2">
+          <div>
+            <h3 class="font-extrabold text-sm"><i class="fa-solid fa-robot text-pos mr-1.5"></i>Automatizaciones: Gmail Bancario y Reporte por Correo</h3>
+            <p class="text-[11px] text-muted mt-0.5">Lee notificaciones de tus bancos (Nu, BBVA, Banamex, Mercado Pago, etc.) cada hora y te envía un resumen ejecutivo a tu correo.</p>
+          </div>
+          ${ui.triggersStatus ? `<span class="px-2.5 py-1 rounded-full bg-pos-soft text-pos text-[10px] font-bold">${esc(ui.triggersStatus)}</span>` : ''}
+        </div>
+
+        <form onsubmit="event.preventDefault();saveAutoConfig()" class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+          <div>
+            <label class="text-[10px] text-muted block mb-1">Correo para reportes (vacío = tu Gmail)</label>
+            <input id="autoEmail" type="email" value="${esc(db.config.emailReporte || '')}" placeholder="tu@gmail.com" class="fp-input w-full px-3 py-2">
+          </div>
+          <div>
+            <label class="text-[10px] text-muted block mb-1">Cuándo enviar reporte</label>
+            <select id="autoFreq" class="fp-input w-full px-2.5 py-2">
+              <option value="ambos" ${(db.config.reporteFrecuencia || 'ambos') === 'ambos' ? 'selected' : ''}>Domingos + Días 14 y 29</option>
+              <option value="semanal" ${db.config.reporteFrecuencia === 'semanal' ? 'selected' : ''}>Solo Domingos (8 PM)</option>
+              <option value="prequincena" ${db.config.reporteFrecuencia === 'prequincena' ? 'selected' : ''}>Solo Días 14 y 29 (pre-quincena)</option>
+              <option value="off" ${db.config.reporteFrecuencia === 'off' ? 'selected' : ''}>Desactivado</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[10px] text-muted block mb-1">Modo lector bancario Gmail</label>
+            <select id="autoGmailMode" class="fp-input w-full px-2.5 py-2">
+              <option value="inbox" ${!db.config.gmailAutoConfirm ? 'selected' : ''}>Bandeja "Por confirmar" (Seguro)</option>
+              <option value="auto" ${db.config.gmailAutoConfirm ? 'selected' : ''}>Registrar directo en movimientos</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[10px] text-muted block mb-1">Bancos/tiendas extra (opcional)</label>
+            <div class="flex gap-1.5">
+              <input id="autoExtra" type="text" value="${esc(db.config.gmailBancosExtra || '')}" placeholder="ej. liverpool, amazon" class="fp-input flex-1 px-2.5 py-2 min-w-0">
+              <button type="submit" class="tap fp-btn-primary px-3 py-2 shrink-0">Guardar</button>
+            </div>
+          </div>
+        </form>
+
+        <div class="flex flex-wrap gap-2 pt-1">
+          <button onclick="setupBackendTriggers()" class="tap fp-btn-pos px-3.5 py-2"><i class="fa-solid fa-play mr-1"></i>Activar Automático</button>
+          <button onclick="scanGmailNow(3)" class="tap px-3.5 py-2 rounded-xl bg-vio-soft text-vio font-bold"><i class="fa-solid fa-envelope-open-text mr-1"></i>Revisar Gmail ahora</button>
+          <button onclick="sendTestEmailReport()" class="tap fp-btn-ghost px-3.5 py-2"><i class="fa-solid fa-paper-plane mr-1 text-pos"></i>Enviar reporte de prueba</button>
+          <button onclick="removeBackendTriggers()" class="tap px-3 py-2 rounded-xl bg-neg-soft text-neg font-bold"><i class="fa-solid fa-pause mr-1"></i>Pausar</button>
+        </div>
+
+        <div id="autoDiagResult" class="hidden fp-soft p-2.5 text-[11px] font-semibold text-vio"></div>
       </div>
 
       <!-- Seguridad -->

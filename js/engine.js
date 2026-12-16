@@ -149,7 +149,11 @@ function emptyDB() {
       gastosFijosPlanCents: toCents(2800),
       gastosVariablesPlanCents: toCents(3600),
       ultimaCuentaId: 1,
-      ultimaCategoria: 'Alimentación'
+      ultimaCategoria: 'Alimentación',
+      emailReporte: '',
+      reporteFrecuencia: 'ambos', // 'ambos' | 'semanal' | 'prequincena' | 'off'
+      gmailAutoConfirm: false,
+      gmailBancosExtra: ''
     },
     aiCache: {
       briefing: { text: '', model: '', updatedAt: 0 },
@@ -177,6 +181,7 @@ function emptyDB() {
     deudas: [],
     recurrentes: [],
     calendarioEventos: [],
+    pendientesGmail: [],
     historialCambios: []
   };
 }
@@ -211,6 +216,7 @@ function normalizeDB(raw) {
     if (!Array.isArray(d.deudas)) d.deudas = [];
     if (!Array.isArray(d.recurrentes)) d.recurrentes = [];
     if (!Array.isArray(d.calendarioEventos)) d.calendarioEventos = [];
+    if (!Array.isArray(d.pendientesGmail)) d.pendientesGmail = [];
     if (!Array.isArray(d.historialCambios)) d.historialCambios = [];
     d.fondoEmergencia = { ...base.fondoEmergencia, ...(raw.fondoEmergencia || {}) };
     if (!Array.isArray(d.fondoEmergencia.aportaciones)) d.fondoEmergencia.aportaciones = [];
