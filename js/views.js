@@ -1,4 +1,4 @@
-// ==================== FINANZAS PRO 4.0 — VISTAS E INTERFAZ ====================
+// ==================== FINANZAS PRO 5.0 — INTERFAZ PROFESIONAL Y WIZARDS ====================
 
 const MAIN_NAV = [
   { id: 'inicio', label: 'Inicio', icon: 'fa-house' },
@@ -18,23 +18,46 @@ function getAccountName(id) {
   return c ? c.nombre : 'Cuenta';
 }
 
+function renderSvgRing(pct, size = 56, stroke = 5, color = 'var(--green)', centerText = '') {
+  const clamped = Math.min(100, Math.max(0, Number(pct) || 0));
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const offset = circ - (clamped / 100) * circ;
+  return `
+    <div class="relative inline-flex items-center justify-center shrink-0" style="width:${size}px;height:${size}px;">
+      <svg width="${size}" height="${size}" class="-rotate-90">
+        <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="var(--bg-soft)" stroke-width="${stroke}"></circle>
+        <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round"
+          stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"></circle>
+      </svg>
+      <span class="absolute text-xs font-black tabular-nums">${centerText || (clamped + '%')}</span>
+    </div>
+  `;
+}
+
 // ==================== 1. INICIO ====================
 function renderInicio() {
   const s = getFinancialSummary(db, ui.periodMode);
+  const hs = getFinancialHealthScore(db);
   const ultimos = db.movimientos.slice(0, 6);
   const proximos = getCalendarEvents(db).filter(e => !e.realizado).slice(0, 4);
   const topMetas = db.metas.slice(0, 3);
   const isNegDisp = s.dineroDisponibleCents < 0;
 
+  const briefText = (db.aiCache && db.aiCache.briefing && db.aiCache.briefing.text) || buildLocalBriefing(db);
+  const briefModel = (db.aiCache && db.aiCache.briefing && db.aiCache.briefing.model) || 'Análisis local';
+
   const importCard = ui.importedPreview ? renderImportedBatchCard() : '';
+  const aiActionCard = ui.pendingAIResult ? renderPendingAIActionCard() : '';
 
   const alertasHtml = s.alertas.length ? `
     <div class="fp-card p-3.5 space-y-2 border-l-4" style="border-left-color: var(--amber);">
       <div class="flex items-center justify-between text-xs">
-        <span class="font-extrabold text-warn"><i class="fa-solid fa-bell mr-1.5"></i>Alertas Financieras (${s.alertas.length})</span>
+        <span class="font-extrabold text-warn"><i class="fa-solid fa-bell mr-1.5"></i>Alertas (${s.alertas.length})</span>
+        ${s.presupuestoItems.some(p => p.pct >= db.config.alertaPresupuestoPct) ? `<button onclick="ui.presTab='categorias';navigate('presupuesto')" class="text-[11px] text-vio font-bold">Ver rescate →</button>` : ''}
       </div>
       <div class="space-y-1.5 text-xs">
-        ${s.alertas.slice(0, 4).map(a => `
+        ${s.alertas.slice(0, 3).map(a => `
           <div class="flex items-center gap-2">
             <span class="w-2 h-2 rounded-full shrink-0 ${a.nivel === 'critica' ? 'bg-neg' : a.nivel === 'aviso' ? 'bg-warn' : 'bg-vio'}"></span>
             <span>${esc(a.texto)}</span>
@@ -45,94 +68,126 @@ function renderInicio() {
   ` : '';
 
   return `
-    <!-- BARRA DE CAPTURA EN 1 LÍNEA + FAVORITOS -->
+    <!-- 1. BARRA UNIVERSAL INTELIGENTE (TEXTO, VOZ, FOTO O COMANDO IA) -->
     <div class="space-y-2">
-      <form onsubmit="event.preventDefault();submitQuickLine()" class="fp-card p-2 flex items-center gap-2">
+      <form onsubmit="event.preventDefault();submitQuickLine()" class="fp-card p-2 flex items-center gap-1.5">
         <input id="quickLineInput" type="text" autocomplete="off"
-          placeholder='Captura rápida: "80 comida efectivo", "150 gasolina", "+8000 quincena"...'
-          class="flex-1 bg-transparent border-0 px-2.5 py-2 focus:outline-none text-sm" style="color: var(--text-main);">
+          placeholder='Escribe un gasto ("120 tacos") o orden IA ("aparta 500 y pagué 400 de luz")...'
+          class="flex-1 bg-transparent border-0 px-2.5 py-2 focus:outline-none text-sm min-w-0" style="color: var(--text-main);">
         <button type="button" onclick="toggleVoiceInput()" class="tap w-9 h-9 rounded-xl fp-soft ${ui.isListening ? 'bg-neg text-white mic-pulse' : 'text-muted'} flex items-center justify-center shrink-0" title="Dictar por voz">
           <i class="fa-solid fa-microphone"></i>
         </button>
-        <button type="button" onclick="openMovModal('gasto')" class="tap px-3 h-9 rounded-xl fp-soft text-vio font-bold text-xs shrink-0" title="Formulario visual">
-          <i class="fa-solid fa-sliders"></i>
+        <button type="button" onclick="runUniversalAI()" class="tap px-3 h-9 rounded-xl bg-vio-soft text-vio font-extrabold text-xs flex items-center gap-1 shrink-0" title="Ejecutar o consultar con IA multi-modelo">
+          <i class="fa-solid fa-wand-magic-sparkles"></i><span class="hidden sm:inline">IA</span>
         </button>
-        <button type="submit" class="tap fp-btn-primary px-4 h-9 text-xs shrink-0">Guardar</button>
+        <button type="submit" class="tap fp-btn-primary px-3.5 h-9 text-xs shrink-0">OK</button>
       </form>
 
       ${db.favoritos.length ? `
         <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 text-xs">
-          <span class="text-[10px] font-bold uppercase text-muted shrink-0 mr-1">Favoritos:</span>
           ${db.favoritos.map(f => `
-            <button onclick="runFavorite(${f.id})" class="tap shrink-0 px-3 py-1.5 rounded-full fp-card text-xs font-bold flex items-center gap-1.5 hover:border-vio">
+            <button onclick="runFavorite(${f.id})" class="tap shrink-0 px-3 py-1.5 rounded-full fp-card text-xs font-bold flex items-center gap-1.5">
               <i class="fa-solid ${getCatIcon(f.categoria)} text-vio text-[11px]"></i>
               <span>${esc(f.nombre)}</span>
-              <span class="${f.tipo === 'ingreso' ? 'text-pos' : 'text-neg'}">${fmtCents(f.montoCents, false)}</span>
+              <span class="tabular-nums ${f.tipo === 'ingreso' ? 'text-pos' : 'text-neg'}">${fmtCents(f.montoCents, false)}</span>
             </button>
           `).join('')}
         </div>
       ` : ''}
     </div>
 
+    ${aiActionCard}
     ${importCard}
-    ${alertasHtml}
 
-    <!-- TARJETA PRINCIPAL DE CONTROL -->
-    <div class="fp-card p-5 space-y-4">
-      <div class="flex flex-wrap justify-between items-start gap-3">
-        <div>
-          <div class="flex items-center gap-2">
-            <span class="text-[11px] uppercase font-bold text-muted">Dinero Disponible Real</span>
+    <!-- 2. HERO EJECUTIVO + SEMÁFORO FINANCIERO (SCORE 0–100) -->
+    <div class="fp-hero p-5 sm:p-6 space-y-5">
+      <div class="flex flex-wrap justify-between items-start gap-4">
+        <div class="space-y-1.5 min-w-[210px] flex-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-[11px] uppercase tracking-wider font-bold text-muted">Dinero Disponible Real</span>
             <div class="inline-flex rounded-lg fp-soft p-0.5 text-[10px]">
-              <button onclick="setPeriodMode('quincenal')" class="px-2 py-0.5 rounded-md font-bold ${ui.periodMode === 'quincenal' ? 'bg-vio text-white' : 'text-muted'}">Quincena</button>
-              <button onclick="setPeriodMode('mensual')" class="px-2 py-0.5 rounded-md font-bold ${ui.periodMode === 'mensual' ? 'bg-vio text-white' : 'text-muted'}">Mes</button>
+              <button onclick="setPeriodMode('quincenal')" class="px-2.5 py-0.5 rounded-md font-bold ${ui.periodMode === 'quincenal' ? 'bg-vio text-white' : 'text-muted'}">Quincena</button>
+              <button onclick="setPeriodMode('mensual')" class="px-2.5 py-0.5 rounded-md font-bold ${ui.periodMode === 'mensual' ? 'bg-vio text-white' : 'text-muted'}">Mes</button>
             </div>
           </div>
-          <p class="text-3xl sm:text-4xl font-black mt-1 ${isNegDisp ? 'text-neg' : ''}">${fmtCents(s.dineroDisponibleCents)}</p>
-          <p class="text-xs text-muted mt-1">
-            Puedes gastar <strong class="text-pos">${fmtCents(s.gastoDiarioPermitidoCents)}/día</strong> por ${s.diasHastaPago} día(s) hasta tu próximo pago (${s.proxPagoTexto})
+          <p class="text-3xl sm:text-4xl font-black tracking-tight tabular-nums ${isNegDisp ? 'text-neg' : ''}">${fmtCents(s.dineroDisponibleCents)}</p>
+          <p class="text-xs text-muted">
+            Margen seguro: <strong class="text-pos tabular-nums">${fmtCents(s.gastoDiarioPermitidoCents)}/día</strong> por ${s.diasHastaPago} día(s) hasta el ${s.proxPagoTexto}
           </p>
         </div>
-        <div class="flex flex-wrap gap-2 text-xs">
-          <button onclick="cobrarQuincenaRapido()" class="tap fp-btn-pos px-3.5 py-2 flex items-center gap-1.5">
-            <i class="fa-solid fa-money-bill-wave"></i><span>Cobrar ${db.config.frecuenciaPago === 'mensual' ? 'Mes' : 'Quincena'}</span>
-          </button>
-          <button onclick="openMovModal('gasto')" class="tap fp-btn-primary px-3.5 py-2 flex items-center gap-1.5">
-            <i class="fa-solid fa-plus"></i><span>Registrar</span>
-          </button>
+
+        <!-- SEMÁFORO FINANCIERO -->
+        <div onclick="navigate('analisis')" class="fp-card px-3.5 py-2.5 flex items-center gap-3 cursor-pointer tap shrink-0">
+          ${renderSvgRing(hs.score, 52, 5, hs.color, String(hs.score))}
+          <div class="text-xs">
+            <span class="text-[10px] uppercase font-bold text-muted block">Salud Financiera</span>
+            <span class="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${hs.badgeClass}">${hs.estado}</span>
+          </div>
         </div>
       </div>
 
-      <!-- 4 KPIs DEL PERIODO -->
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3 border-t border-fp text-xs">
+      <!-- 4 MÉTRICAS CLAVE DEL PERIODO -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
         <div class="fp-soft p-3">
           <span class="text-[10px] uppercase font-bold text-muted block">Ingresos (${s.mode === 'quincenal' ? 'Quincena' : 'Mes'})</span>
-          <strong class="text-base font-black text-pos">${fmtCents(s.ingresosPeriodoCents)}</strong>
+          <strong class="text-base font-black text-pos tabular-nums">${fmtCents(s.ingresosPeriodoCents)}</strong>
         </div>
         <div class="fp-soft p-3">
           <span class="text-[10px] uppercase font-bold text-muted block">Gastos (${s.mode === 'quincenal' ? 'Quincena' : 'Mes'})</span>
-          <strong class="text-base font-black text-neg">${fmtCents(s.gastosPeriodoCents)}</strong>
+          <strong class="text-base font-black text-neg tabular-nums">${fmtCents(s.gastosPeriodoCents)}</strong>
         </div>
         <div onclick="navigate('ahorro')" class="fp-soft p-3 cursor-pointer tap">
           <span class="text-[10px] uppercase font-bold text-muted block">Ahorro Acumulado</span>
-          <strong class="text-base font-black text-vio">${fmtCents(s.ahorroAcumuladoCents)}</strong>
+          <strong class="text-base font-black text-vio tabular-nums">${fmtCents(s.ahorroAcumuladoCents)}</strong>
         </div>
         <div onclick="navigate('presupuesto')" class="fp-soft p-3 cursor-pointer tap">
           <span class="text-[10px] uppercase font-bold text-muted block">Presupuesto Restante</span>
-          <strong class="text-base font-black ${s.presupuestoRestanteCents < 0 ? 'text-neg' : 'text-pos'}">${fmtCents(s.presupuestoRestanteCents)}</strong>
+          <strong class="text-base font-black tabular-nums ${s.presupuestoRestanteCents < 0 ? 'text-neg' : 'text-pos'}">${fmtCents(s.presupuestoRestanteCents)}</strong>
         </div>
+      </div>
+
+      <!-- ACCIONES PRINCIPALES -->
+      <div class="flex flex-wrap gap-2 text-xs">
+        <button onclick="openRitualQuincena()" class="tap fp-btn-pos px-4 py-2.5 flex items-center gap-1.5">
+          <i class="fa-solid fa-calendar-check"></i><span>Ritual de Quincena</span>
+        </button>
+        <button onclick="openMovModal('gasto')" class="tap fp-btn-primary px-4 py-2.5 flex items-center gap-1.5">
+          <i class="fa-solid fa-plus"></i><span>Registrar Movimiento</span>
+        </button>
+        ${!db.config.onboardingCompleted ? `
+          <button onclick="openOnboardingWizard()" class="tap fp-btn-ghost px-4 py-2.5 text-vio flex items-center gap-1.5">
+            <i class="fa-solid fa-wand-magic-sparkles"></i><span>Armar app con Asistente</span>
+          </button>
+        ` : ''}
       </div>
     </div>
 
-    <!-- BLOQUE DE 3 PANELES: PRÓXIMOS PAGOS, METAS, RECIENTES -->
+    <!-- 3. CORTE DEL CONTADOR (BRIEFING IA PROACTIVO) -->
+    <div class="fp-card p-4 space-y-2 border-l-4" style="border-left-color: var(--accent);">
+      <div class="flex justify-between items-center gap-2 text-xs">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-user-tie text-vio"></i>
+          <strong class="font-extrabold">Corte del Contador</strong>
+          <span class="px-2 py-0.5 rounded-full fp-soft text-[10px] text-muted font-semibold">${esc(briefModel)}</span>
+        </div>
+        <button onclick="refreshAIBriefing(true)" class="tap text-[11px] font-bold text-vio flex items-center gap-1 ${ui.loadingBriefing ? 'opacity-50' : ''}">
+          <i class="fa-solid fa-arrows-rotate ${ui.loadingBriefing ? 'fa-spin' : ''}"></i><span>${ui.loadingBriefing ? 'Analizando...' : 'Actualizar IA'}</span>
+        </button>
+      </div>
+      <p class="text-xs leading-relaxed" style="color: var(--text-main);">${esc(briefText)}</p>
+    </div>
+
+    ${alertasHtml}
+
+    <!-- 4. RESUMEN OPERATIVO EN 3 COLUMNAS -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
       <!-- Próximos pagos -->
       <div class="fp-card p-4 space-y-3">
         <div class="flex justify-between items-center">
-          <h3 class="font-extrabold uppercase text-[11px] text-muted">Próximos Pagos</h3>
+          <h3 class="font-extrabold uppercase text-[11px] tracking-wide text-muted">Próximos Pagos</h3>
           <button onclick="ui.movTab='calendario';navigate('movimientos')" class="text-vio font-bold">Calendario</button>
         </div>
-        <div class="divide-y border-fp">
+        <div class="fp-divider">
           ${proximos.length ? proximos.map(ev => `
             <div class="py-2.5 flex justify-between items-center gap-2">
               <div class="min-w-0">
@@ -140,41 +195,35 @@ function renderInicio() {
                 <span class="text-[10px] text-muted">${esc(ev.fecha)} • ${ev.tipo}</span>
               </div>
               <div class="flex items-center gap-2 shrink-0">
-                <strong>${fmtCents(ev.montoCents)}</strong>
-                ${ev.id.startsWith('rec_') ? `<button onclick="payRecurring(${ev.refId})" class="tap px-2 py-1 rounded-lg bg-vio-soft text-vio font-bold text-[10px]">Pagar</button>` : ''}
+                <strong class="tabular-nums">${fmtCents(ev.montoCents)}</strong>
+                ${ev.id.startsWith('rec_') ? `<button onclick="payRecurring(${ev.refId})" class="tap px-2.5 py-1 rounded-lg bg-vio-soft text-vio font-bold text-[10px]">Pagar</button>` : ''}
               </div>
             </div>
-          `).join('') : '<p class="text-muted py-4 text-center">Sin pagos próximos pendientes.</p>'}
+          `).join('') : '<p class="text-muted py-5 text-center">Sin pagos próximos pendientes.</p>'}
         </div>
       </div>
 
       <!-- Objetivos de ahorro -->
       <div class="fp-card p-4 space-y-3">
         <div class="flex justify-between items-center">
-          <h3 class="font-extrabold uppercase text-[11px] text-muted">Objetivos de Ahorro</h3>
+          <h3 class="font-extrabold uppercase text-[11px] tracking-wide text-muted">Objetivos de Ahorro</h3>
           <button onclick="navigate('ahorro')" class="text-vio font-bold">Ver metas</button>
         </div>
         <div class="space-y-3">
           ${topMetas.length ? topMetas.map(g => {
             const gm = getGoalMetrics(g);
             return `
-              <div class="space-y-1">
-                <div class="flex justify-between">
-                  <strong class="truncate">${esc(g.nombre)}</strong>
-                  <span class="text-pos font-bold">${gm.pct}%</span>
-                </div>
-                <div class="w-full h-2 rounded-full fp-soft overflow-hidden">
-                  <div class="bg-pos h-2 rounded-full" style="width:${gm.pct}%"></div>
-                </div>
-                <div class="flex justify-between text-[10px] text-muted">
-                  <span>${fmtCents(g.acumuladoCents)} / ${fmtCents(g.objetivoCents)}</span>
-                  <span>${g.fechaLimite ? 'Límite: ' + g.fechaLimite : ''}</span>
+              <div class="flex items-center gap-3">
+                ${renderSvgRing(gm.pct, 42, 4, 'var(--green)')}
+                <div class="min-w-0 flex-1">
+                  <p class="font-bold truncate">${esc(g.nombre)}</p>
+                  <p class="text-[11px] text-muted tabular-nums">${fmtCents(g.acumuladoCents, false)} / ${fmtCents(g.objetivoCents, false)}</p>
                 </div>
               </div>
             `;
           }).join('') : `
-            <div class="py-4 text-center space-y-2">
-              <p class="text-muted">Aún no tienes metas creadas.</p>
+            <div class="py-5 text-center space-y-2">
+              <p class="text-muted">Sin metas activas aún.</p>
               <button onclick="navigate('ahorro')" class="tap px-3 py-1.5 rounded-lg bg-vio-soft text-vio font-bold">+ Crear meta</button>
             </div>
           `}
@@ -184,11 +233,11 @@ function renderInicio() {
       <!-- Movimientos recientes -->
       <div class="fp-card p-4 space-y-3">
         <div class="flex justify-between items-center">
-          <h3 class="font-extrabold uppercase text-[11px] text-muted">Movimientos Recientes</h3>
+          <h3 class="font-extrabold uppercase text-[11px] tracking-wide text-muted">Actividad Reciente</h3>
           <button onclick="ui.movTab='historial';navigate('movimientos')" class="text-vio font-bold">Ver todos</button>
         </div>
-        <div class="divide-y border-fp">
-          ${ultimos.length ? ultimos.map(m => renderCompactMovRow(m)).join('') : '<p class="text-muted py-4 text-center">Sin movimientos aún.</p>'}
+        <div class="fp-divider">
+          ${ultimos.length ? ultimos.map(m => renderCompactMovRow(m)).join('') : '<p class="text-muted py-5 text-center">Sin movimientos aún.</p>'}
         </div>
       </div>
     </div>
@@ -211,7 +260,37 @@ function renderCompactMovRow(m) {
           <span class="text-[10px] text-muted">${esc(m.fecha)} • ${esc(getAccountName(m.cuentaId))}</span>
         </div>
       </div>
-      <strong class="${col} shrink-0">${sign}${fmtCents(m.montoCents)}</strong>
+      <strong class="tabular-nums ${col} shrink-0">${sign}${fmtCents(m.montoCents)}</strong>
+    </div>
+  `;
+}
+
+function renderPendingAIActionCard() {
+  const r = ui.pendingAIResult;
+  return `
+    <div class="fp-card p-4 space-y-3 text-xs border-l-4" style="border-left-color: var(--accent);">
+      <div class="flex justify-between items-center gap-2">
+        <span class="font-extrabold text-vio"><i class="fa-solid fa-wand-magic-sparkles mr-1.5"></i>Asistente IA ${r.modelUsed ? '(' + esc(r.modelUsed) + ')' : ''}</span>
+        <button onclick="ui.pendingAIResult=null;render()" class="text-muted">✕</button>
+      </div>
+      ${r.loading ? '<p class="text-vio font-bold py-2"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Interpretando tu instrucción con Gemini...</p>' : ''}
+      ${r.error ? `<p class="text-neg">${esc(r.error)}</p>` : ''}
+      ${r.respuesta ? `<p class="leading-relaxed">${esc(r.respuesta).replace(/\n/g, '<br>')}</p>` : ''}
+      ${Array.isArray(r.acciones) && r.acciones.length ? `
+        <div class="fp-soft p-3 space-y-2">
+          <span class="text-[10px] uppercase font-bold text-muted block">Acciones detectadas para confirmar:</span>
+          ${r.acciones.map(a => `
+            <div class="flex justify-between items-center gap-2">
+              <span><strong>${esc(a.accion.toUpperCase())}</strong>: ${esc(a.descripcion || a.metaNombre || a.categoria || '')} ${a.cuenta ? '(' + esc(a.cuenta) + ')' : ''}</span>
+              <strong class="tabular-nums ${a.accion === 'ingreso' ? 'text-pos' : a.accion === 'gasto' ? 'text-neg' : 'text-vio'}">${fmt(a.monto || 0)}</strong>
+            </div>
+          `).join('')}
+        </div>
+        <div class="flex justify-end gap-2">
+          <button onclick="ui.pendingAIResult=null;render()" class="tap fp-btn-ghost px-3.5 py-2">Cancelar</button>
+          <button onclick="confirmPendingAIActions()" class="tap fp-btn-pos px-4 py-2">Confirmar y aplicar (${r.acciones.length})</button>
+        </div>
+      ` : ''}
     </div>
   `;
 }
@@ -221,19 +300,19 @@ function renderImportedBatchCard() {
   return `
     <div class="fp-card p-4 space-y-3 text-xs border-l-4" style="border-left-color: var(--green);">
       <div class="flex justify-between items-center">
-        <span class="font-extrabold text-pos"><i class="fa-solid fa-camera mr-1.5"></i>Movimientos Escaneados</span>
+        <span class="font-extrabold text-pos"><i class="fa-solid fa-camera mr-1.5"></i>Escáner de Tickets / Capturas ${p.modelUsed ? '(' + esc(p.modelUsed) + ')' : ''}</span>
         <button onclick="ui.importedPreview=null;render()" class="text-muted">✕</button>
       </div>
-      ${p.loading ? '<p class="text-vio font-bold py-3 text-center"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Analizando imagen con Gemini Vision...</p>' : ''}
-      ${p.error ? `<p class="text-neg">${esc(p.error)}</p>` : ''}
+      ${p.loading ? '<p class="text-vio font-bold py-3 text-center"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Leyendo imagen con cascada Gemini...</p>' : ''}
+      ${p.error ? `<p class="text-neg font-semibold">${esc(p.error)}</p>` : ''}
       ${!p.loading && p.items.length ? `
         <div class="flex items-center justify-between gap-2">
-          <span class="text-muted">Cuenta:</span>
+          <span class="text-muted">Cuenta destino:</span>
           <select id="impAcctSel" class="fp-input px-2.5 py-1.5 text-xs">
             ${db.cuentas.map(c => `<option value="${c.id}" ${c.id === Number(p.accountId) ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}
           </select>
         </div>
-        <div class="divide-y border-fp max-h-60 overflow-y-auto">
+        <div class="fp-divider max-h-60 overflow-y-auto">
           ${p.items.map(it => `
             <label class="py-2 flex justify-between items-center gap-2 cursor-pointer ${it.checked ? '' : 'opacity-45'}">
               <div class="flex items-center gap-2 min-w-0">
@@ -243,7 +322,7 @@ function renderImportedBatchCard() {
                   <span class="text-[10px] text-muted">${esc(it.fecha)} • ${esc(it.categoria)}</span>
                 </div>
               </div>
-              <strong class="${it.tipo === 'ingreso' ? 'text-pos' : 'text-neg'} shrink-0">${it.tipo === 'ingreso' ? '+' : '-'}${fmtCents(it.montoCents)}</strong>
+              <strong class="tabular-nums ${it.tipo === 'ingreso' ? 'text-pos' : 'text-neg'} shrink-0">${it.tipo === 'ingreso' ? '+' : '-'}${fmtCents(it.montoCents)}</strong>
             </label>
           `).join('')}
         </div>
@@ -289,7 +368,7 @@ function renderMovimientos() {
               <button onclick="ui.fDatePreset='${k}';render()" class="fp-pill tap ${ui.fDatePreset === k ? 'active' : ''}">${lb}</button>
             `).join('')}
           </div>
-          <div class="text-[11px] text-muted">
+          <div class="text-[11px] text-muted tabular-nums">
             ${filtered.length} movs • <strong class="text-pos">+${fmtCents(sumIn)}</strong> / <strong class="text-neg">-${fmtCents(sumOut)}</strong>
           </div>
         </div>
@@ -301,39 +380,36 @@ function renderMovimientos() {
           </div>
         ` : ''}
 
-        <div id="movListBox" class="divide-y border-fp">
-          ${renderDetailedMovRows(filtered)}
-        </div>
+        <div id="movListBox" class="fp-divider">${renderDetailedMovRows(filtered)}</div>
       </div>
     `;
   } else if (ui.movTab === 'recurrentes') {
     const mes = mesActualStr();
     const totalMensual = getAnalytics(db).recMensualCents;
     body = `
-      <form onsubmit="event.preventDefault();addRecurringInline()" class="fp-card p-4 space-y-2.5 text-xs">
-        <div class="flex justify-between items-center">
-          <span class="font-extrabold text-sm">Nuevo Gasto o Ingreso Recurrente</span>
-          <span class="text-vio font-bold">Total mensual aprox: ${fmtCents(totalMensual)}</span>
-        </div>
-        <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
-          <input id="rcNom" type="text" placeholder="Ej. Internet, Spotify, PS Plus" required class="fp-input sm:col-span-2 px-3 py-2">
-          <input id="rcMon" type="number" step="0.01" placeholder="$ Importe" required class="fp-input px-3 py-2 font-bold">
-          <select id="rcFreq" class="fp-input px-2 py-2">
-            <option value="mensual">Mensual</option><option value="quincenal">Quincenal</option>
-            <option value="semanal">Semanal</option><option value="anual">Anual</option>
-          </select>
-          <select id="rcCat" class="fp-input px-2 py-2">${db.categorias.map(c => `<option value="${esc(c.nombre)}" ${c.nombre === 'Suscripciones' ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
-          <input id="rcFec" type="date" value="${nextDateForDay(15)}" class="fp-input px-2.5 py-2">
-        </div>
-        <div class="flex flex-wrap justify-between items-center gap-2">
-          <select id="rcCta" class="fp-input px-2.5 py-1.5">${db.cuentas.map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select>
-          <button type="submit" class="tap fp-btn-primary px-4 py-2">+ Programar Recurrente</button>
-        </div>
-      </form>
+      <div class="flex justify-between items-center text-xs">
+        <span class="text-muted">Compromiso mensual estimado: <strong class="text-vio tabular-nums">${fmtCents(totalMensual)}</strong></span>
+        <button onclick="toggleForm('rec')" class="tap fp-btn-primary px-3.5 py-2">${ui.openForm === 'rec' ? 'Cerrar' : '+ Nuevo Recurrente'}</button>
+      </div>
+
+      ${ui.openForm === 'rec' ? `
+        <form onsubmit="event.preventDefault();addRecurringInline()" class="fp-card p-4 space-y-2.5 text-xs sheet-in">
+          <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
+            <input id="rcNom" type="text" placeholder="Ej. Internet, Spotify, PS Plus" required class="fp-input sm:col-span-2 px-3 py-2">
+            <input id="rcMon" type="number" step="0.01" placeholder="$ Importe" required class="fp-input px-3 py-2 font-bold">
+            <select id="rcFreq" class="fp-input px-2 py-2"><option value="mensual">Mensual</option><option value="quincenal">Quincenal</option><option value="semanal">Semanal</option><option value="anual">Anual</option></select>
+            <select id="rcCat" class="fp-input px-2 py-2">${db.categorias.map(c => `<option value="${esc(c.nombre)}" ${c.nombre === 'Suscripciones' ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
+            <input id="rcFec" type="date" value="${nextDateForDay(15)}" class="fp-input px-2.5 py-2">
+          </div>
+          <div class="flex justify-between items-center gap-2">
+            <select id="rcCta" class="fp-input px-2.5 py-1.5">${db.cuentas.map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select>
+            <button type="submit" class="tap fp-btn-pos px-4 py-2">Programar</button>
+          </div>
+        </form>
+      ` : ''}
 
       <div class="fp-card p-4 space-y-2 text-xs">
-        <p class="text-[11px] text-muted">Los pagos <strong>Programados</strong> no afectan tu saldo hasta que confirmes el pago real.</p>
-        <div class="divide-y border-fp">
+        <div class="fp-divider">
           ${db.recurrentes.length ? db.recurrentes.map(r => {
             const realizado = r.ultimoPagoMes === mes;
             return `
@@ -341,19 +417,19 @@ function renderMovimientos() {
                 <div>
                   <div class="flex items-center gap-2">
                     <strong class="text-sm">${esc(r.nombre)}</strong>
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${realizado ? 'bg-pos-soft text-pos' : 'bg-vio-soft text-vio'}">${realizado ? 'Realizado este mes' : 'Programado'}</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${realizado ? 'bg-pos-soft text-pos' : 'bg-vio-soft text-vio'}">${realizado ? 'Pagado este mes' : 'Programado'}</span>
                   </div>
                   <span class="text-[10px] text-muted">${esc(r.frecuencia)} • ${esc(r.categoria)} • ${esc(getAccountName(r.cuentaId))} • Próx: ${esc(r.proximaFecha)}</span>
                 </div>
                 <div class="flex items-center gap-2">
-                  <strong class="text-sm">${fmtCents(r.montoCents)}</strong>
-                  <button onclick="payRecurring(${r.id})" class="tap px-3 py-1.5 rounded-lg ${realizado ? 'fp-soft text-pos' : 'fp-btn-pos'} text-xs font-bold">${realizado ? 'Registrar otro' : 'Registrar pago real'}</button>
+                  <strong class="text-sm tabular-nums">${fmtCents(r.montoCents)}</strong>
+                  <button onclick="payRecurring(${r.id})" class="tap px-3 py-1.5 rounded-lg ${realizado ? 'fp-soft text-pos' : 'fp-btn-pos'} text-xs font-bold">${realizado ? 'Otro pago' : 'Pagar ahora'}</button>
                   <button onclick="toggleRecurring(${r.id})" class="tap px-2 py-1.5 rounded-lg fp-soft text-muted font-bold">${r.activo ? 'Pausar' : 'Activar'}</button>
                   <button onclick="deleteRecurring(${r.id})" class="tap text-muted hover:text-neg px-1"><i class="fa-solid fa-trash"></i></button>
                 </div>
               </div>
             `;
-          }).join('') : '<p class="text-muted text-center py-6">Sin pagos recurrentes configurados.</p>'}
+          }).join('') : '<p class="text-muted text-center py-8">Sin pagos recurrentes. Toca <strong>+ Nuevo Recurrente</strong> arriba.</p>'}
         </div>
       </div>
     `;
@@ -386,8 +462,7 @@ function renderDetailedMovRows(list) {
   };
   return list.map(m => {
     const b = typeBadges[m.tipo] || typeBadges.gasto;
-    const isIn = m.tipo === 'ingreso';
-    const isOut = m.tipo === 'gasto' || m.tipo === 'pago_deuda';
+    const isIn = m.tipo === 'ingreso', isOut = m.tipo === 'gasto' || m.tipo === 'pago_deuda';
     const col = isIn ? 'text-pos' : isOut ? 'text-neg' : 'text-vio';
     const sign = isIn ? '+' : isOut ? '-' : '⇄ ';
     const destTxt = m.cuentaDestinoId ? ` → ${esc(getAccountName(m.cuentaDestinoId))}` : '';
@@ -396,9 +471,7 @@ function renderDetailedMovRows(list) {
       <div class="py-3 space-y-2">
         <div class="flex justify-between items-center gap-2">
           <div onclick="ui.detailMovId=(ui.detailMovId===${m.id}?null:${m.id});render()" class="flex items-center gap-3 min-w-0 cursor-pointer flex-1">
-            <div class="w-9 h-9 rounded-xl fp-soft flex items-center justify-center text-muted shrink-0">
-              <i class="fa-solid ${getCatIcon(m.categoria)}"></i>
-            </div>
+            <div class="w-9 h-9 rounded-xl fp-soft flex items-center justify-center text-muted shrink-0"><i class="fa-solid ${getCatIcon(m.categoria)}"></i></div>
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <strong class="truncate">${esc(m.descripcion)}</strong>
@@ -407,30 +480,22 @@ function renderDetailedMovRows(list) {
               <p class="text-[11px] text-muted truncate">${esc(m.fecha)} • ${esc(m.categoria)}${m.subcategoria ? ' / ' + esc(m.subcategoria) : ''} • ${esc(getAccountName(m.cuentaId))}${destTxt}</p>
             </div>
           </div>
-          <div class="flex items-center gap-2 shrink-0">
-            <strong class="${col} text-sm">${sign}${fmtCents(m.montoCents)}</strong>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <strong class="tabular-nums ${col} text-sm mr-1">${sign}${fmtCents(m.montoCents)}</strong>
             <button onclick="openMovModal('${m.tipo}', ${m.id})" class="tap w-7 h-7 rounded-lg fp-soft text-muted hover:text-vio" title="Editar"><i class="fa-solid fa-pen text-[11px]"></i></button>
             <button onclick="duplicateMovement(${m.id})" class="tap w-7 h-7 rounded-lg fp-soft text-muted hover:text-pos" title="Duplicar"><i class="fa-regular fa-copy text-[11px]"></i></button>
             <button onclick="confirmDeleteMovement(${m.id})" class="tap w-7 h-7 rounded-lg fp-soft text-muted hover:text-neg" title="Eliminar"><i class="fa-solid fa-trash text-[11px]"></i></button>
           </div>
         </div>
-        ${isOpen ? `
-          <div class="fp-soft p-3 text-[11px] flex flex-wrap justify-between gap-2 text-muted">
-            <span><strong>ID:</strong> #${m.id}</span>
-            <span><strong>Cuenta:</strong> ${esc(getAccountName(m.cuentaId))}${destTxt}</span>
-            <span><strong>Nota:</strong> ${esc(m.nota || 'Sin notas')}</span>
-          </div>
-        ` : ''}
+        ${isOpen ? `<div class="fp-soft p-3 text-[11px] flex flex-wrap justify-between gap-2 text-muted"><span><strong>Cuenta:</strong> ${esc(getAccountName(m.cuentaId))}${destTxt}</span><span><strong>Nota:</strong> ${esc(m.nota || 'Sin notas')}</span></div>` : ''}
       </div>
     `;
   }).join('');
 }
 
 function renderCalendarioTab() {
-  const now = new Date();
-  const y = now.getFullYear(), m = now.getMonth();
-  const firstDow = new Date(y, m, 1).getDay();
-  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth();
+  const firstDow = new Date(y, m, 1).getDay(), daysInMonth = new Date(y, m + 1, 0).getDate();
   const ym = `${y}-${String(m + 1).padStart(2, '0')}`;
   const events = getCalendarEvents(db);
   const byDay = {};
@@ -443,14 +508,11 @@ function renderCalendarioTab() {
   let cells = '';
   for (let i = 0; i < firstDow; i++) cells += '<div></div>';
   for (let d = 1; d <= daysInMonth; d++) {
-    const evs = byDay[d] || [];
-    const isToday = d === now.getDate();
+    const evs = byDay[d] || [], isToday = d === now.getDate();
     cells += `
-      <div class="p-1.5 rounded-xl fp-soft min-h-[54px] flex flex-col justify-between ${isToday ? 'ring-2 ring-[#6366F1]' : ''}">
+      <div class="p-1.5 rounded-xl fp-soft min-h-[52px] flex flex-col justify-between ${isToday ? 'ring-2 ring-[#6366F1]' : ''}">
         <span class="text-[11px] font-bold ${isToday ? 'text-vio' : 'text-muted'}">${d}</span>
-        <div class="flex flex-wrap gap-0.5">
-          ${evs.slice(0, 3).map(e => `<span class="w-2 h-2 rounded-full ${e.tipo === 'nomina' ? 'bg-pos' : e.tipo === 'deuda' || e.tipo === 'tarjeta' ? 'bg-neg' : 'bg-vio'}" title="${esc(e.titulo)}"></span>`).join('')}
-        </div>
+        <div class="flex flex-wrap gap-0.5">${evs.slice(0, 3).map(e => `<span class="w-2 h-2 rounded-full ${e.tipo === 'nomina' ? 'bg-pos' : e.tipo === 'deuda' || e.tipo === 'tarjeta' ? 'bg-neg' : 'bg-vio'}" title="${esc(e.titulo)}"></span>`).join('')}</div>
       </div>
     `;
   }
@@ -466,46 +528,35 @@ function renderCalendarioTab() {
             <span><i class="fa-solid fa-circle text-neg mr-1"></i>Deuda/TC</span>
           </div>
         </div>
-        <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-muted">
-          <span>Dom</span><span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span>
-        </div>
+        <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-muted"><span>Dom</span><span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span></div>
         <div class="grid grid-cols-7 gap-1">${cells}</div>
       </div>
 
-      <div class="space-y-4">
-        <form onsubmit="event.preventDefault();addCalendarEvent()" class="fp-card p-4 space-y-2">
-          <h4 class="font-extrabold text-sm">Programar Recordatorio / Aportación</h4>
-          <div class="grid grid-cols-2 gap-2">
-            <input id="evTit" type="text" placeholder="Concepto (ej. Ahorro, Colegiatura)" required class="fp-input col-span-2 px-3 py-2">
-            <input id="evFec" type="date" value="${hoy()}" required class="fp-input px-2.5 py-2">
-            <input id="evMon" type="number" step="0.01" placeholder="$ Importe" class="fp-input px-3 py-2">
-          </div>
-          <div class="flex justify-between items-center gap-2">
-            <select id="evTip" class="fp-input px-2.5 py-1.5">
-              <option value="programado">Gasto programado</option>
-              <option value="ahorro">Aportación ahorro</option>
-              <option value="servicio">Pago de servicio</option>
-            </select>
-            <button type="submit" class="tap fp-btn-primary px-4 py-2">+ Agendar</button>
-          </div>
-        </form>
-
-        <div class="fp-card p-4 space-y-2">
+      <div class="space-y-3">
+        <div class="flex justify-between items-center">
           <h4 class="font-extrabold uppercase text-[11px] text-muted">Agenda del Mes</h4>
-          <div class="divide-y border-fp max-h-72 overflow-y-auto">
-            ${events.length ? events.map(e => `
-              <div class="py-2.5 flex justify-between items-center gap-2">
-                <div>
-                  <p class="font-bold">${esc(e.titulo)}</p>
-                  <span class="text-[10px] text-muted">${esc(e.fecha)} • ${esc(e.tipo)}</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <strong>${fmtCents(e.montoCents)}</strong>
-                  ${e.id.startsWith('cal_') ? `<button onclick="deleteCalendarEvent(${e.refId})" class="text-muted hover:text-neg">×</button>` : ''}
-                </div>
-              </div>
-            `).join('') : '<p class="text-muted text-center py-4">Sin eventos agendados.</p>'}
-          </div>
+          <button onclick="toggleForm('cal')" class="tap fp-btn-primary px-3 py-1.5">${ui.openForm === 'cal' ? 'Cerrar' : '+ Agendar'}</button>
+        </div>
+        ${ui.openForm === 'cal' ? `
+          <form onsubmit="event.preventDefault();addCalendarEvent()" class="fp-card p-4 space-y-2 sheet-in">
+            <div class="grid grid-cols-2 gap-2">
+              <input id="evTit" type="text" placeholder="Concepto (ej. Ahorro, Colegiatura)" required class="fp-input col-span-2 px-3 py-2">
+              <input id="evFec" type="date" value="${hoy()}" required class="fp-input px-2.5 py-2">
+              <input id="evMon" type="number" step="0.01" placeholder="$ Importe" class="fp-input px-3 py-2">
+            </div>
+            <div class="flex justify-between items-center gap-2">
+              <select id="evTip" class="fp-input px-2.5 py-1.5"><option value="programado">Gasto programado</option><option value="ahorro">Aportación ahorro</option><option value="servicio">Pago de servicio</option></select>
+              <button type="submit" class="tap fp-btn-pos px-4 py-2">Guardar</button>
+            </div>
+          </form>
+        ` : ''}
+        <div class="fp-card p-4 fp-divider max-h-80 overflow-y-auto">
+          ${events.length ? events.map(e => `
+            <div class="py-2.5 flex justify-between items-center gap-2">
+              <div><p class="font-bold">${esc(e.titulo)}</p><span class="text-[10px] text-muted">${esc(e.fecha)} • ${esc(e.tipo)}</span></div>
+              <div class="flex items-center gap-2"><strong class="tabular-nums">${fmtCents(e.montoCents)}</strong>${e.id.startsWith('cal_') ? `<button onclick="deleteCalendarEvent(${e.refId})" class="text-muted hover:text-neg">×</button>` : ''}</div>
+            </div>
+          `).join('') : '<p class="text-muted text-center py-6">Sin eventos agendados.</p>'}
         </div>
       </div>
     </div>
@@ -525,98 +576,86 @@ function renderPresupuesto() {
 
     body = `
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
-        <form onsubmit="event.preventDefault();saveBudgetPlanConfig()" class="fp-card p-4 space-y-3">
+        <form onsubmit="event.preventDefault();saveBudgetPlanConfig()" class="fp-card p-5 space-y-3">
           <div class="flex justify-between items-center">
-            <h3 class="font-extrabold text-sm">Configuración de Ingresos y Periodo</h3>
+            <h3 class="font-extrabold text-sm">Ingresos y Periodo</h3>
             <div class="inline-flex rounded-lg fp-soft p-0.5 text-[11px]">
               <button type="button" onclick="setPeriodMode('quincenal')" class="px-2.5 py-1 rounded-md font-bold ${ui.periodMode === 'quincenal' ? 'bg-vio text-white' : 'text-muted'}">Quincenal</button>
               <button type="button" onclick="setPeriodMode('mensual')" class="px-2.5 py-1 rounded-md font-bold ${ui.periodMode === 'mensual' ? 'bg-vio text-white' : 'text-muted'}">Mensual</button>
             </div>
           </div>
           <div class="grid grid-cols-2 gap-2.5">
-            <div>
-              <label class="text-[10px] text-muted block mb-1">Ingreso Quincenal (${getCurrencyCode()})</label>
-              <input id="bpIngQ" type="number" step="0.01" value="${fromCents(db.config.ingresoQuincenalCents)}" oninput="document.getElementById('bpIngM').value=(parseFloat(this.value||0)*2).toFixed(2)" class="fp-input w-full px-3 py-2 font-bold">
-            </div>
-            <div>
-              <label class="text-[10px] text-muted block mb-1">Ingreso Mensual (${getCurrencyCode()})</label>
-              <input id="bpIngM" type="number" step="0.01" value="${fromCents(db.config.ingresoMensualCents)}" class="fp-input w-full px-3 py-2 font-bold">
-            </div>
-            <div>
-              <label class="text-[10px] text-muted block mb-1">Días de pago (ej. 15,30)</label>
-              <input id="bpDias" type="text" value="${esc(db.config.fechasPago)}" class="fp-input w-full px-3 py-2">
-            </div>
-            <div>
-              <label class="text-[10px] text-muted block mb-1">Ahorro meta por quincena</label>
-              <input id="bpAho" type="number" step="0.01" value="${fromCents(db.config.ahorroObjetivoCents)}" class="fp-input w-full px-3 py-2">
-            </div>
-            <div>
-              <label class="text-[10px] text-muted block mb-1">Alerta al alcanzar (%)</label>
-              <input id="bpAlertPct" type="number" min="50" max="100" value="${db.config.alertaPresupuestoPct}" class="fp-input w-full px-3 py-2">
-            </div>
-            <div>
-              <label class="text-[10px] text-muted block mb-1">Cuenta principal de nómina</label>
-              <select id="bpCta" class="fp-input w-full px-2.5 py-2">${db.cuentas.filter(c => c.tipo !== 'credito').map(c => `<option value="${c.id}" ${Number(db.config.cuentaPrincipalId) === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
-            </div>
+            <div><label class="text-[10px] text-muted block mb-1">Ingreso Quincenal</label><input id="bpIngQ" type="number" step="0.01" value="${fromCents(db.config.ingresoQuincenalCents)}" oninput="document.getElementById('bpIngM').value=(parseFloat(this.value||0)*2).toFixed(2)" class="fp-input w-full px-3 py-2 font-bold tabular-nums"></div>
+            <div><label class="text-[10px] text-muted block mb-1">Ingreso Mensual</label><input id="bpIngM" type="number" step="0.01" value="${fromCents(db.config.ingresoMensualCents)}" class="fp-input w-full px-3 py-2 font-bold tabular-nums"></div>
+            <div><label class="text-[10px] text-muted block mb-1">Días de pago</label><input id="bpDias" type="text" value="${esc(db.config.fechasPago)}" class="fp-input w-full px-3 py-2"></div>
+            <div><label class="text-[10px] text-muted block mb-1">Ahorro meta / quincena</label><input id="bpAho" type="number" step="0.01" value="${fromCents(db.config.ahorroObjetivoCents)}" class="fp-input w-full px-3 py-2 tabular-nums"></div>
+            <div><label class="text-[10px] text-muted block mb-1">Alerta al (%)</label><input id="bpAlertPct" type="number" min="50" max="100" value="${db.config.alertaPresupuestoPct}" class="fp-input w-full px-3 py-2"></div>
+            <div><label class="text-[10px] text-muted block mb-1">Cuenta nómina</label><select id="bpCta" class="fp-input w-full px-2.5 py-2">${db.cuentas.filter(c => c.tipo !== 'credito').map(c => `<option value="${c.id}" ${Number(db.config.cuentaPrincipalId) === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></div>
           </div>
           <button type="submit" class="tap fp-btn-primary w-full py-2.5">Guardar Plan</button>
         </form>
 
-        <div class="fp-card p-4 space-y-3">
+        <div class="fp-card p-5 space-y-3">
           <h3 class="font-extrabold text-sm">Distribución (${s.range.label})</h3>
           <div class="grid grid-cols-2 gap-2.5">
-            <div class="fp-soft p-3"><span class="text-[10px] text-muted block">Gastos Fijos Plan</span><strong class="text-sm">${fmtCents(fijosCents)}</strong></div>
-            <div class="fp-soft p-3"><span class="text-[10px] text-muted block">Gastos Variables Plan</span><strong class="text-sm">${fmtCents(varsCents)}</strong></div>
-            <div class="fp-soft p-3"><span class="text-[10px] text-muted block">Destinado a Ahorro</span><strong class="text-sm text-vio">${fmtCents(ahorroPlan)}</strong></div>
-            <div class="fp-soft p-3"><span class="text-[10px] text-muted block">Dinero Libre Plan</span><strong class="text-sm ${librePlan < 0 ? 'text-neg' : 'text-pos'}">${fmtCents(librePlan)}</strong></div>
+            <div class="fp-soft p-3"><span class="text-[10px] text-muted block">Fijos Plan</span><strong class="text-sm tabular-nums">${fmtCents(fijosCents)}</strong></div>
+            <div class="fp-soft p-3"><span class="text-[10px] text-muted block">Variables Plan</span><strong class="text-sm tabular-nums">${fmtCents(varsCents)}</strong></div>
+            <div class="fp-soft p-3"><span class="text-[10px] text-muted block">Ahorro Meta</span><strong class="text-sm text-vio tabular-nums">${fmtCents(ahorroPlan)}</strong></div>
+            <div class="fp-soft p-3"><span class="text-[10px] text-muted block">Dinero Libre</span><strong class="text-sm tabular-nums ${librePlan < 0 ? 'text-neg' : 'text-pos'}">${fmtCents(librePlan)}</strong></div>
           </div>
-          <div class="p-3 rounded-xl bg-pos-soft space-y-1">
-            <div class="flex justify-between"><span>Gastado real en este periodo:</span><strong class="text-neg">${fmtCents(s.gastosPeriodoCents)}</strong></div>
-            <div class="flex justify-between"><span>Presupuesto disponible:</span><strong class="text-pos">${fmtCents(s.presupuestoRestanteCents)}</strong></div>
-            <div class="flex justify-between"><span>Disponible por día (${s.diasHastaPago} días al pago):</span><strong>${fmtCents(s.gastoDiarioPermitidoCents)}/día</strong></div>
+          <div class="p-3.5 rounded-xl bg-pos-soft space-y-1.5">
+            <div class="flex justify-between"><span>Gastado real:</span><strong class="text-neg tabular-nums">${fmtCents(s.gastosPeriodoCents)}</strong></div>
+            <div class="flex justify-between"><span>Presupuesto restante:</span><strong class="text-pos tabular-nums">${fmtCents(s.presupuestoRestanteCents)}</strong></div>
+            <div class="flex justify-between"><span>Margen diario (${s.diasHastaPago} días):</span><strong class="tabular-nums">${fmtCents(s.gastoDiarioPermitidoCents)}/día</strong></div>
           </div>
-          <p class="text-[11px] text-muted">Regla contable: el dinero asignado a presupuesto se compara contra gastos reales; las transferencias, pagos de tarjeta y apartados de ahorro no se cuentan como gasto.</p>
         </div>
       </div>
     `;
   } else if (ui.presTab === 'categorias') {
+    const hasAlert = s.presupuestoItems.some(p => p.pct >= db.config.alertaPresupuestoPct);
     body = `
-      <form onsubmit="event.preventDefault();addOrUpdateBudget()" class="fp-card p-4 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-        <select id="bCat" class="fp-input px-2.5 py-2">${db.categorias.filter(c => c.tipo !== 'ingreso').map(c => `<option value="${esc(c.nombre)}">${esc(c.nombre)}</option>`).join('')}</select>
-        <input id="bLim" type="number" step="0.01" placeholder="$ Límite MENSUAL" required class="fp-input px-3 py-2 font-bold">
-        <select id="bTip" class="fp-input px-2.5 py-2"><option value="variable">Gasto variable</option><option value="fijo">Gasto fijo</option></select>
-        <button type="submit" class="tap fp-btn-primary py-2">+ Fijar Límite</button>
-      </form>
+      <div class="flex flex-wrap justify-between items-center gap-2 text-xs">
+        <span class="text-muted">Periodo: <strong>${ui.periodMode === 'quincenal' ? 'Quincenal (50% del límite mensual)' : 'Mensual'}</strong></span>
+        <div class="flex gap-2">
+          ${hasAlert ? `<button onclick="runRescuePlanAI()" class="tap px-3.5 py-2 rounded-xl bg-warn-soft text-warn font-extrabold"><i class="fa-solid fa-life-ring mr-1"></i>Reajustar con IA</button>` : ''}
+          <button onclick="toggleForm('budget')" class="tap fp-btn-primary px-3.5 py-2">${ui.openForm === 'budget' ? 'Cerrar' : '+ Fijar Límite'}</button>
+        </div>
+      </div>
 
-      <div class="fp-card p-4 space-y-3 text-xs">
-        <div class="flex justify-between items-center">
-          <h3 class="font-extrabold text-sm">Presupuesto vs. Gasto Real (${ui.periodMode === 'quincenal' ? 'Quincenal = 50% del mes' : 'Mensual'})</h3>
-          <span class="text-muted">Alerta al ${db.config.alertaPresupuestoPct}%</span>
+      ${ui.openForm === 'budget' ? `
+        <form onsubmit="event.preventDefault();addOrUpdateBudget()" class="fp-card p-4 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs sheet-in">
+          <select id="bCat" class="fp-input px-2.5 py-2">${db.categorias.filter(c => c.tipo !== 'ingreso').map(c => `<option value="${esc(c.nombre)}">${esc(c.nombre)}</option>`).join('')}</select>
+          <input id="bLim" type="number" step="0.01" placeholder="$ Límite MENSUAL" required class="fp-input px-3 py-2 font-bold">
+          <select id="bTip" class="fp-input px-2.5 py-2"><option value="variable">Variable</option><option value="fijo">Fijo</option></select>
+          <button type="submit" class="tap fp-btn-pos py-2">Guardar</button>
+        </form>
+      ` : ''}
+
+      ${ui.rescuePlan ? `
+        <div class="fp-card p-4 space-y-2 text-xs border-l-4" style="border-left-color: var(--amber);">
+          <div class="flex justify-between items-center">
+            <strong class="text-warn"><i class="fa-solid fa-life-ring mr-1.5"></i>${esc(ui.rescuePlan.titulo || 'Plan de Rescate')}</strong>
+            <button onclick="ui.rescuePlan=null;render()" class="text-muted">✕</button>
+          </div>
+          <p>${esc(ui.rescuePlan.resumen || '')}</p>
+          ${Array.isArray(ui.rescuePlan.ajustes) && ui.rescuePlan.ajustes.length ? `<ul class="list-disc pl-4 space-y-1 text-muted">${ui.rescuePlan.ajustes.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
         </div>
-        <div class="space-y-3">
-          ${s.presupuestoItems.length ? s.presupuestoItems.map(p => {
-            const barW = Math.min(100, p.pct);
-            const barCol = p.pct >= 100 ? 'bg-neg' : p.pct >= db.config.alertaPresupuestoPct ? 'bg-warn' : 'bg-pos';
-            return `
-              <div class="space-y-1.5">
-                <div class="flex justify-between items-center">
-                  <div class="flex items-center gap-2">
-                    <i class="fa-solid ${getCatIcon(p.categoria)} text-vio"></i>
-                    <strong>${esc(p.categoria)}</strong>
-                    <span class="text-[10px] px-1.5 py-0.5 rounded fp-soft text-muted">${p.tipoGasto}</span>
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <span><strong>${fmtCents(p.gastadoCents)}</strong> / ${fmtCents(p.limitePeriodoCents)} (${p.pct}%)</span>
-                    <button onclick="deleteBudget(${p.id})" class="text-muted hover:text-neg"><i class="fa-solid fa-trash"></i></button>
-                  </div>
-                </div>
-                <div class="w-full h-2.5 rounded-full fp-soft overflow-hidden">
-                  <div class="${barCol} h-2.5 rounded-full" style="width:${barW}%"></div>
-                </div>
+      ` : ''}
+
+      <div class="fp-card p-4 space-y-3.5 text-xs">
+        ${s.presupuestoItems.length ? s.presupuestoItems.map(p => {
+          const barW = Math.min(100, p.pct);
+          const barCol = p.pct >= 100 ? 'bg-neg' : p.pct >= db.config.alertaPresupuestoPct ? 'bg-warn' : 'bg-pos';
+          return `
+            <div class="space-y-1.5">
+              <div class="flex justify-between items-center">
+                <div class="flex items-center gap-2"><i class="fa-solid ${getCatIcon(p.categoria)} text-vio"></i><strong>${esc(p.categoria)}</strong><span class="text-[10px] px-1.5 py-0.5 rounded fp-soft text-muted">${p.tipoGasto}</span></div>
+                <div class="flex items-center gap-2 tabular-nums"><span><strong>${fmtCents(p.gastadoCents)}</strong> / ${fmtCents(p.limitePeriodoCents)} (${p.pct}%)</span><button onclick="deleteBudget(${p.id})" class="text-muted hover:text-neg"><i class="fa-solid fa-trash"></i></button></div>
               </div>
-            `;
-          }).join('') : '<p class="text-muted text-center py-5">Aún no defines límites por categoría.</p>'}
-        </div>
+              <div class="w-full h-2 rounded-full fp-soft overflow-hidden"><div class="${barCol} h-2 rounded-full" style="width:${barW}%"></div></div>
+            </div>
+          `;
+        }).join('') : '<p class="text-muted text-center py-6">Sin límites fijados. Toca <strong>+ Fijar Límite</strong> arriba.</p>'}
       </div>
     `;
   } else if (ui.presTab === 'cuentas') {
@@ -627,9 +666,9 @@ function renderPresupuesto() {
 
   return `
     <div class="flex flex-wrap gap-1.5">
-      <button onclick="ui.presTab='plan';render()" class="fp-pill tap ${ui.presTab === 'plan' ? 'active' : ''}">Plan Quincenal/Mensual</button>
-      <button onclick="ui.presTab='categorias';render()" class="fp-pill tap ${ui.presTab === 'categorias' ? 'active' : ''}">Por Categoría</button>
-      <button onclick="ui.presTab='cuentas';render()" class="fp-pill tap ${ui.presTab === 'cuentas' ? 'active' : ''}">Cuentas y Patrimonio</button>
+      <button onclick="ui.presTab='plan';render()" class="fp-pill tap ${ui.presTab === 'plan' ? 'active' : ''}">Plan</button>
+      <button onclick="ui.presTab='categorias';render()" class="fp-pill tap ${ui.presTab === 'categorias' ? 'active' : ''}">Categorías</button>
+      <button onclick="ui.presTab='cuentas';render()" class="fp-pill tap ${ui.presTab === 'cuentas' ? 'active' : ''}">Cuentas</button>
       <button onclick="ui.presTab='deudas';render()" class="fp-pill tap ${ui.presTab === 'deudas' ? 'active' : ''}">Deudas (${db.deudas.filter(d => d.saldoPendienteCents > 0).length})</button>
     </div>
     ${body}
@@ -639,23 +678,24 @@ function renderPresupuesto() {
 function renderCuentasTab(s) {
   return `
     <div class="grid grid-cols-3 gap-2.5 text-xs">
-      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">Activos Propios</span><strong class="text-lg font-black text-pos">${fmtCents(s.activosCents)}</strong></div>
-      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">Pasivos (TC + Deudas)</span><strong class="text-lg font-black text-neg">${fmtCents(s.pasivosTotalesCents)}</strong></div>
-      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">Patrimonio Neto</span><strong class="text-lg font-black ${s.patrimonioNetoCents < 0 ? 'text-neg' : 'text-vio'}">${fmtCents(s.patrimonioNetoCents)}</strong></div>
+      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">Activos</span><strong class="text-lg font-black text-pos tabular-nums">${fmtCents(s.activosCents)}</strong></div>
+      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">Pasivos</span><strong class="text-lg font-black text-neg tabular-nums">${fmtCents(s.pasivosTotalesCents)}</strong></div>
+      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">Patrimonio Neto</span><strong class="text-lg font-black tabular-nums ${s.patrimonioNetoCents < 0 ? 'text-neg' : 'text-vio'}">${fmtCents(s.patrimonioNetoCents)}</strong></div>
     </div>
 
-    <form onsubmit="event.preventDefault();addAccountForm()" class="fp-card p-4 space-y-2.5 text-xs">
-      <h4 class="font-extrabold text-sm">Agregar Cuenta o Tarjeta</h4>
-      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+    <div class="flex justify-end text-xs">
+      <button onclick="toggleForm('acct')" class="tap fp-btn-primary px-3.5 py-2">${ui.openForm === 'acct' ? 'Cerrar' : '+ Nueva Cuenta'}</button>
+    </div>
+
+    ${ui.openForm === 'acct' ? `
+      <form onsubmit="event.preventDefault();addAccountForm()" class="fp-card p-4 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs sheet-in">
         <input id="acNom" type="text" placeholder="Ej. Nu, BBVA, Efectivo" required class="fp-input px-3 py-2">
-        <select id="acTip" onchange="document.getElementById('acCredExtra').classList.toggle('hidden', this.value!=='credito')" class="fp-input px-2.5 py-2">
-          ${Object.entries(ACCOUNT_TYPES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}
-        </select>
-        <input id="acSal" type="number" step="0.01" placeholder="$ Saldo inicial" required class="fp-input px-3 py-2">
-        <div id="acCredExtra" class="hidden"><input id="acLim" type="number" step="0.01" placeholder="$ Límite crédito" class="fp-input w-full px-3 py-2"></div>
-        <button type="submit" class="tap fp-btn-primary py-2">+ Crear</button>
-      </div>
-    </form>
+        <select id="acTip" onchange="document.getElementById('acCredExtra').classList.toggle('hidden', this.value!=='credito')" class="fp-input px-2.5 py-2">${Object.entries(ACCOUNT_TYPES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select>
+        <input id="acSal" type="number" step="0.01" placeholder="$ Saldo actual" required class="fp-input px-3 py-2">
+        <div id="acCredExtra" class="hidden"><input id="acLim" type="number" step="0.01" placeholder="$ Límite TC" class="fp-input w-full px-3 py-2"></div>
+        <button type="submit" class="tap fp-btn-pos py-2">Crear</button>
+      </form>
+    ` : ''}
 
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
       ${db.cuentas.map(c => {
@@ -668,18 +708,18 @@ function renderCuentasTab(s) {
               <div>
                 <span class="text-[10px] uppercase font-bold text-muted"><i class="fa-solid ${meta.icon} mr-1"></i>${meta.label}</span>
                 <h4 class="font-extrabold text-sm mt-0.5">${esc(c.nombre)}</h4>
-                <p class="text-2xl font-black mt-1 ${isTC && c.saldoCents > 0 ? 'text-neg' : ''}">${fmtCents(c.saldoCents)}</p>
-                ${isTC ? `<p class="text-[10px] text-muted mt-0.5">Deuda usada • Crédito disp.: ${fmtCents(dispTC)} (no es dinero propio)</p>` : `<p class="text-[10px] text-muted mt-0.5">Saldo inicial: ${fmtCents(c.saldoInicialCents)}</p>`}
+                <p class="text-2xl font-black mt-1 tabular-nums ${isTC && c.saldoCents > 0 ? 'text-neg' : ''}">${fmtCents(c.saldoCents)}</p>
+                ${isTC ? `<p class="text-[10px] text-muted mt-0.5">Deuda TC • Disp.: ${fmtCents(dispTC)} (no cuenta como activo)</p>` : ''}
               </div>
               <div class="flex gap-1">
                 <button onclick="ui.cuadreAcctId=(ui.cuadreAcctId===${c.id}?null:${c.id});render()" class="tap px-2.5 py-1.5 rounded-lg bg-pos-soft text-pos font-bold">Cuadrar</button>
-                <button onclick="ui.fAcct='${c.id}';ui.movTab='historial';navigate('movimientos')" class="tap px-2.5 py-1.5 rounded-lg fp-soft text-muted font-bold" title="Ver movimientos">Movs</button>
+                <button onclick="ui.fAcct='${c.id}';ui.movTab='historial';navigate('movimientos')" class="tap px-2.5 py-1.5 rounded-lg fp-soft text-muted font-bold">Movs</button>
                 ${db.cuentas.length > 1 ? `<button onclick="confirmDeleteAccount(${c.id})" class="tap w-7 h-7 rounded-lg fp-soft text-muted hover:text-neg">×</button>` : ''}
               </div>
             </div>
             ${ui.cuadreAcctId === c.id ? `
               <form onsubmit="event.preventDefault();adjustAccountBalance(${c.id})" class="pt-2.5 border-t border-fp flex gap-2">
-                <input id="cuadreVal-${c.id}" type="number" step="0.01" value="${fromCents(c.saldoCents)}" required class="fp-input flex-1 px-3 py-1.5 font-bold" placeholder="Saldo real actual">
+                <input id="cuadreVal-${c.id}" type="number" step="0.01" value="${fromCents(c.saldoCents)}" required class="fp-input flex-1 px-3 py-1.5 font-bold tabular-nums">
                 <button type="submit" class="tap fp-btn-pos px-3.5 py-1.5">Ajustar</button>
               </form>
             ` : ''}
@@ -697,51 +737,45 @@ function renderDeudasTab() {
   const activePlan = ui.debtMethod === 'bola_nieve' ? simBn : simAv;
 
   return `
-    <form onsubmit="event.preventDefault();addDebtForm()" class="fp-card p-4 space-y-2.5 text-xs">
-      <h4 class="font-extrabold text-sm">Registrar Nueva Deuda / MSI</h4>
-      <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
-        <input id="dNom" type="text" placeholder="Nombre (ej. Préstamo, MSI)" required class="fp-input sm:col-span-2 px-3 py-2">
-        <select id="dTip" class="fp-input px-2 py-2">${Object.entries(DEBT_TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-        <input id="dOri" type="number" step="0.01" placeholder="$ Monto total" required class="fp-input px-3 py-2">
-        <input id="dTas" type="number" step="0.1" placeholder="% Tasa anual (0 MSI)" value="0" class="fp-input px-3 py-2">
-        <input id="dMin" type="number" step="0.01" placeholder="$ Pago mínimo" required class="fp-input px-3 py-2">
-      </div>
-      <div class="flex flex-wrap justify-between items-center gap-2">
-        <div class="flex items-center gap-2">
-          <span class="text-muted">Próximo pago:</span>
-          <input id="dFec" type="date" value="${nextDateForDay(15)}" class="fp-input px-2.5 py-1.5">
-        </div>
-        <button type="submit" class="tap fp-btn-neg px-4 py-2">+ Guardar Deuda</button>
-      </div>
-    </form>
-
-    <!-- PLANIFICADOR AVALANCHA VS BOLA DE NIEVE -->
-    <div class="fp-card p-4 space-y-3 text-xs">
-      <div class="flex flex-wrap justify-between items-center gap-2">
-        <div>
-          <h4 class="font-extrabold text-sm">Planificador de Liquidación</h4>
-          <p class="text-[11px] text-muted">Compara Avalancha (menos intereses) vs. Bola de Nieve (victorias rápidas).</p>
-        </div>
-        <div class="flex items-center gap-2">
-          <label class="text-muted">Extra/mes:</label>
-          <input type="number" step="100" min="0" value="${ui.debtExtraMonthly}" oninput="ui.debtExtraMonthly=this.value;render()" class="fp-input w-24 px-2.5 py-1.5 font-bold">
-          <button onclick="ui.debtMethod='avalancha';render()" class="fp-pill tap ${ui.debtMethod === 'avalancha' ? 'active' : ''}">Avalancha</button>
-          <button onclick="ui.debtMethod='bola_nieve';render()" class="fp-pill tap ${ui.debtMethod === 'bola_nieve' ? 'active' : ''}">Bola de nieve</button>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <div class="fp-soft p-3 ${ui.debtMethod === 'avalancha' ? 'ring-2 ring-[#6366F1]' : ''}">
-          <span class="text-[10px] uppercase font-bold text-vio">Método Avalancha (mayor tasa primero)</span>
-          <p class="text-base font-black mt-1">${simAv.meses} meses • Interés est.: ${fmtCents(simAv.totalInteresCents)}</p>
-        </div>
-        <div class="fp-soft p-3 ${ui.debtMethod === 'bola_nieve' ? 'ring-2 ring-[#6366F1]' : ''}">
-          <span class="text-[10px] uppercase font-bold text-pos">Método Bola de Nieve (menor saldo primero)</span>
-          <p class="text-base font-black mt-1">${simBn.meses} meses • Interés est.: ${fmtCents(simBn.totalInteresCents)}</p>
-        </div>
-      </div>
-      <p class="text-[11px] text-muted">${esc(activePlan.supuesto)}</p>
+    <div class="flex justify-between items-center text-xs">
+      <span class="text-muted">Estrategia y seguimiento de liquidación</span>
+      <button onclick="toggleForm('debt')" class="tap fp-btn-neg px-3.5 py-2">${ui.openForm === 'debt' ? 'Cerrar' : '+ Nueva Deuda'}</button>
     </div>
+
+    ${ui.openForm === 'debt' ? `
+      <form onsubmit="event.preventDefault();addDebtForm()" class="fp-card p-4 space-y-2.5 text-xs sheet-in">
+        <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
+          <input id="dNom" type="text" placeholder="Nombre (ej. Préstamo, MSI)" required class="fp-input sm:col-span-2 px-3 py-2">
+          <select id="dTip" class="fp-input px-2 py-2">${Object.entries(DEBT_TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+          <input id="dOri" type="number" step="0.01" placeholder="$ Monto total" required class="fp-input px-3 py-2">
+          <input id="dTas" type="number" step="0.1" placeholder="% Tasa anual" value="0" class="fp-input px-3 py-2">
+          <input id="dMin" type="number" step="0.01" placeholder="$ Pago mínimo" required class="fp-input px-3 py-2">
+        </div>
+        <div class="flex justify-between items-center gap-2">
+          <input id="dFec" type="date" value="${nextDateForDay(15)}" class="fp-input px-2.5 py-1.5">
+          <button type="submit" class="tap fp-btn-neg px-4 py-2">Guardar Deuda</button>
+        </div>
+      </form>
+    ` : ''}
+
+    ${db.deudas.some(d => d.saldoPendienteCents > 0) ? `
+      <div class="fp-card p-4 space-y-3 text-xs">
+        <div class="flex flex-wrap justify-between items-center gap-2">
+          <h4 class="font-extrabold text-sm">Avalancha vs. Bola de Nieve</h4>
+          <div class="flex items-center gap-1.5">
+            <span class="text-muted">Extra/mes:</span>
+            <input type="number" step="100" min="0" value="${ui.debtExtraMonthly}" oninput="ui.debtExtraMonthly=this.value;render()" class="fp-input w-24 px-2.5 py-1 font-bold tabular-nums">
+            <button onclick="ui.debtMethod='avalancha';render()" class="fp-pill tap ${ui.debtMethod === 'avalancha' ? 'active' : ''}">Avalancha</button>
+            <button onclick="ui.debtMethod='bola_nieve';render()" class="fp-pill tap ${ui.debtMethod === 'bola_nieve' ? 'active' : ''}">Bola nieve</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="fp-soft p-3 ${ui.debtMethod === 'avalancha' ? 'ring-2 ring-[#6366F1]' : ''}"><span class="text-[10px] uppercase font-bold text-vio">Avalancha (mayor tasa)</span><p class="text-sm font-black mt-1 tabular-nums">${simAv.meses} meses • Interés est.: ${fmtCents(simAv.totalInteresCents)}</p></div>
+          <div class="fp-soft p-3 ${ui.debtMethod === 'bola_nieve' ? 'ring-2 ring-[#6366F1]' : ''}"><span class="text-[10px] uppercase font-bold text-pos">Bola de Nieve (menor saldo)</span><p class="text-sm font-black mt-1 tabular-nums">${simBn.meses} meses • Interés est.: ${fmtCents(simBn.totalInteresCents)}</p></div>
+        </div>
+        <p class="text-[11px] text-muted">${esc(activePlan.supuesto)}</p>
+      </div>
+    ` : ''}
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
       ${db.deudas.length ? db.deudas.map(d => {
@@ -749,27 +783,16 @@ function renderDeudasTab() {
         return `
           <div class="fp-card p-4 space-y-2.5">
             <div class="flex justify-between items-start">
-              <div>
-                <span class="text-[10px] uppercase font-bold text-neg">${DEBT_TYPES[d.tipo] || d.tipo} • ${d.tasaAnual}% anual</span>
-                <h4 class="font-extrabold text-sm">${esc(d.nombre)}</h4>
-              </div>
+              <div><span class="text-[10px] uppercase font-bold text-neg">${DEBT_TYPES[d.tipo] || d.tipo} • ${d.tasaAnual}% anual</span><h4 class="font-extrabold text-sm">${esc(d.nombre)}</h4></div>
               <button onclick="confirmDeleteDebt(${d.id})" class="text-muted hover:text-neg"><i class="fa-solid fa-trash"></i></button>
             </div>
-            <div class="flex justify-between items-baseline">
-              <strong class="text-xl font-black">${fmtCents(d.saldoPendienteCents)}</strong>
-              <span class="text-muted">de ${fmtCents(d.originalCents)} (${paidPct}% pagado)</span>
-            </div>
+            <div class="flex justify-between items-baseline tabular-nums"><strong class="text-xl font-black">${fmtCents(d.saldoPendienteCents)}</strong><span class="text-muted">de ${fmtCents(d.originalCents)} (${paidPct}%)</span></div>
             <div class="w-full h-2 rounded-full fp-soft overflow-hidden"><div class="bg-pos h-2 rounded-full" style="width:${paidPct}%"></div></div>
-            <div class="flex justify-between text-[11px] text-muted">
-              <span>Mínimo: ${fmtCents(d.pagoMinimoCents)}</span>
-              <span>Próx. pago: ${esc(d.proximoPago || 'Sin fecha')}</span>
-            </div>
             <div class="flex gap-2 pt-1">
-              <input id="abonoAmt-${d.id}" type="number" step="0.01" value="${fromCents(d.pagoMinimoCents)}" class="fp-input w-28 px-2.5 py-1.5 font-bold">
+              <input id="abonoAmt-${d.id}" type="number" step="0.01" value="${fromCents(d.pagoMinimoCents)}" class="fp-input w-24 px-2.5 py-1.5 font-bold tabular-nums">
               <select id="abonoCta-${d.id}" class="fp-input flex-1 px-2 py-1.5">${db.cuentas.filter(c => c.tipo !== 'credito').map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select>
               <button onclick="payDebtAbono(${d.id})" class="tap fp-btn-pos px-3 py-1.5">Abonar</button>
             </div>
-            ${d.abonos && d.abonos.length ? `<p class="text-[10px] text-muted">Último abono: ${d.abonos[0].fecha} (${fmtCents(d.abonos[0].montoCents)}) • Total abonos: ${d.abonos.length}</p>` : ''}
           </div>
         `;
       }).join('') : '<div class="fp-card p-8 text-center text-muted col-span-2">No tienes deudas registradas.</div>'}
@@ -777,95 +800,83 @@ function renderDeudasTab() {
   `;
 }
 
-// ==================== 4. AHORRO (METAS, APARTADOS, FONDO DE EMERGENCIA) ====================
+// ==================== 4. AHORRO ====================
 function renderAhorro() {
   const s = getFinancialSummary(db);
   let body = '';
 
   if (ui.ahorroTab === 'metas') {
     body = `
-      <form onsubmit="event.preventDefault();addGoalForm()" class="fp-card p-4 space-y-2.5 text-xs">
-        <h4 class="font-extrabold text-sm">Crear Objetivo de Ahorro</h4>
-        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
-          <input id="gNom" type="text" placeholder="Nombre de la meta" required class="fp-input sm:col-span-2 px-3 py-2">
-          <select id="gTip" class="fp-input px-2 py-2">
-            <option>Automóvil</option><option>Fondo de emergencia</option><option>Educación</option>
-            <option>Emprendimiento</option><option>Viajes</option><option>Ahorro libre</option>
-          </select>
-          <input id="gObj" type="number" step="0.01" placeholder="$ Objetivo" required class="fp-input px-3 py-2 font-bold">
-          <input id="gLim" type="date" class="fp-input px-2.5 py-2" title="Fecha límite">
-        </div>
-        <div class="flex gap-2">
-          <input id="gDesc" type="text" placeholder="Descripción opcional..." class="fp-input flex-1 px-3 py-2">
-          <button type="submit" class="tap fp-btn-primary px-4 py-2">+ Crear Meta</button>
-        </div>
-      </form>
+      <div class="flex justify-end text-xs">
+        <button onclick="toggleForm('goal')" class="tap fp-btn-primary px-3.5 py-2">${ui.openForm === 'goal' ? 'Cerrar' : '+ Nueva Meta'}</button>
+      </div>
+      ${ui.openForm === 'goal' ? `
+        <form onsubmit="event.preventDefault();addGoalForm()" class="fp-card p-4 space-y-2.5 text-xs sheet-in">
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <input id="gNom" type="text" placeholder="Nombre de la meta" required class="fp-input sm:col-span-2 px-3 py-2">
+            <select id="gTip" class="fp-input px-2 py-2"><option>Automóvil</option><option>Fondo de emergencia</option><option>Educación</option><option>Emprendimiento</option><option>Viajes</option><option>Ahorro libre</option></select>
+            <input id="gObj" type="number" step="0.01" placeholder="$ Objetivo" required class="fp-input px-3 py-2 font-bold">
+            <input id="gLim" type="date" class="fp-input px-2.5 py-2">
+          </div>
+          <div class="flex gap-2"><input id="gDesc" type="text" placeholder="Descripción opcional..." class="fp-input flex-1 px-3 py-2"><button type="submit" class="tap fp-btn-pos px-4 py-2">Crear</button></div>
+        </form>
+      ` : ''}
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
         ${db.metas.length ? db.metas.map(g => {
           const gm = getGoalMetrics(g);
           return `
             <div class="fp-card p-4 space-y-3">
-              <div class="flex justify-between items-start gap-2">
-                <div>
-                  <span class="text-[10px] uppercase font-bold text-vio">${esc(g.tipoObjetivo || 'Meta')} • Creada ${esc(g.fechaCreacion)}</span>
-                  <h4 class="font-extrabold text-sm mt-0.5">${esc(g.nombre)}</h4>
-                  ${g.descripcion ? `<p class="text-[11px] text-muted">${esc(g.descripcion)}</p>` : ''}
+              <div class="flex items-start justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  ${renderSvgRing(gm.pct, 52, 5, 'var(--green)')}
+                  <div class="min-w-0">
+                    <span class="text-[10px] uppercase font-bold text-vio">${esc(g.tipoObjetivo || 'Meta')}</span>
+                    <h4 class="font-extrabold text-sm truncate">${esc(g.nombre)}</h4>
+                    <p class="text-[11px] text-muted tabular-nums"><strong>${fmtCents(g.acumuladoCents)}</strong> / ${fmtCents(g.objetivoCents)}</p>
+                  </div>
                 </div>
-                <div class="flex items-center gap-2">
-                  <strong class="text-pos text-sm">${gm.pct}%</strong>
-                  <button onclick="confirmDeleteGoal(${g.id})" class="text-muted hover:text-neg"><i class="fa-solid fa-trash"></i></button>
-                </div>
+                <button onclick="confirmDeleteGoal(${g.id})" class="text-muted hover:text-neg"><i class="fa-solid fa-trash"></i></button>
               </div>
-
-              <div class="w-full h-2.5 rounded-full fp-soft overflow-hidden"><div class="bg-pos h-2.5 rounded-full" style="width:${gm.pct}%"></div></div>
-              <div class="flex justify-between">
-                <strong>${fmtCents(g.acumuladoCents)}</strong>
-                <span class="text-muted">Objetivo: ${fmtCents(g.objetivoCents)} (Falta ${fmtCents(gm.faltante)})</span>
-              </div>
-
               ${gm.diasRestantes ? `
-                <div class="grid grid-cols-4 gap-1.5 text-center text-[10px] fp-soft p-2">
+                <div class="grid grid-cols-4 gap-1.5 text-center text-[10px] fp-soft p-2 tabular-nums">
                   <div><span class="text-muted block">Diario</span><strong>${fmtCents(gm.reqDiario, false)}</strong></div>
                   <div><span class="text-muted block">Semanal</span><strong>${fmtCents(gm.reqSemanal, false)}</strong></div>
                   <div><span class="text-muted block">Quincenal</span><strong class="text-vio">${fmtCents(gm.reqQuincenal, false)}</strong></div>
                   <div><span class="text-muted block">Mensual</span><strong>${fmtCents(gm.reqMensual, false)}</strong></div>
                 </div>
               ` : ''}
-
               <p class="text-[11px] text-muted"><i class="fa-regular fa-clock mr-1"></i>${esc(gm.proyeccionTexto)}</p>
-
               <div class="flex gap-2">
-                <input id="gAp-${g.id}" type="number" step="0.01" placeholder="$ Aportar / retirar" value="${fromCents(gm.reqQuincenal || toCents(500))}" class="fp-input flex-1 px-3 py-1.5 font-bold">
+                <input id="gAp-${g.id}" type="number" step="0.01" value="${fromCents(gm.reqQuincenal || toCents(500))}" class="fp-input flex-1 px-3 py-1.5 font-bold tabular-nums">
                 <button onclick="addGoalContribution(${g.id}, 1)" class="tap fp-btn-pos px-3.5 py-1.5">+ Aportar</button>
                 <button onclick="addGoalContribution(${g.id}, -1)" class="tap fp-btn-ghost px-3 py-1.5 text-neg">-</button>
               </div>
             </div>
           `;
-        }).join('') : '<div class="fp-card p-8 text-center text-muted col-span-2">Aún no tienes metas de ahorro. Crea tu primera meta arriba.</div>'}
+        }).join('') : '<div class="fp-card p-8 text-center text-muted col-span-2">Sin metas creadas. Toca <strong>+ Nueva Meta</strong> arriba.</div>'}
       </div>
     `;
   } else if (ui.ahorroTab === 'apartados') {
     body = `
-      <div class="fp-card p-3.5 text-xs bg-vio-soft text-vio font-semibold">
-        <i class="fa-solid fa-circle-info mr-1.5"></i>Los apartados son asignaciones internas de tu dinero propio: reservan saldo para que no lo gastes por accidente, <strong>sin contabilizarse como gasto ni duplicar tu saldo</strong>.
+      <div class="flex justify-between items-center gap-2 text-xs">
+        <span class="text-muted">Asignaciones internas (no se contabilizan como gasto).</span>
+        <button onclick="toggleForm('ap')" class="tap fp-btn-primary px-3.5 py-2">${ui.openForm === 'ap' ? 'Cerrar' : '+ Nuevo Apartado'}</button>
       </div>
-      <form onsubmit="event.preventDefault();addApartadoForm()" class="fp-card p-4 grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
-        <input id="apNom" type="text" placeholder="Nombre del apartado (ej. Seguro, Servicio moto)" required class="fp-input sm:col-span-2 px-3 py-2">
-        <input id="apObj" type="number" step="0.01" placeholder="$ Objetivo opcional" class="fp-input px-3 py-2">
-        <button type="submit" class="tap fp-btn-primary py-2">+ Crear Apartado</button>
-      </form>
+      ${ui.openForm === 'ap' ? `
+        <form onsubmit="event.preventDefault();addApartadoForm()" class="fp-card p-4 grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs sheet-in">
+          <input id="apNom" type="text" placeholder="Nombre del apartado (ej. Seguro, Servicio)" required class="fp-input sm:col-span-2 px-3 py-2">
+          <input id="apObj" type="number" step="0.01" placeholder="$ Objetivo opcional" class="fp-input px-3 py-2">
+          <button type="submit" class="tap fp-btn-pos py-2">Crear</button>
+        </form>
+      ` : ''}
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
         ${db.apartados.length ? db.apartados.map(a => `
           <div class="fp-card p-4 space-y-2.5">
-            <div class="flex justify-between items-center">
-              <strong class="text-sm">${esc(a.nombre)}</strong>
-              <button onclick="confirmDeleteApartado(${a.id})" class="text-muted hover:text-neg">×</button>
-            </div>
-            <p class="text-2xl font-black text-vio">${fmtCents(a.saldoCents)}</p>
-            ${a.objetivoCents > 0 ? `<span class="text-[10px] text-muted">Meta: ${fmtCents(a.objetivoCents)}</span>` : ''}
+            <div class="flex justify-between items-center"><strong class="text-sm">${esc(a.nombre)}</strong><button onclick="confirmDeleteApartado(${a.id})" class="text-muted hover:text-neg">×</button></div>
+            <p class="text-2xl font-black text-vio tabular-nums">${fmtCents(a.saldoCents)}</p>
             <div class="flex gap-1.5">
-              <input id="apVal-${a.id}" type="number" step="0.01" value="300" class="fp-input flex-1 px-2.5 py-1.5">
+              <input id="apVal-${a.id}" type="number" step="0.01" value="300" class="fp-input flex-1 px-2.5 py-1.5 tabular-nums">
               <button onclick="moveApartado(${a.id}, 1)" class="tap fp-btn-pos px-3 py-1.5">+</button>
               <button onclick="moveApartado(${a.id}, -1)" class="tap fp-btn-ghost px-3 py-1.5 text-neg">-</button>
             </div>
@@ -878,23 +889,22 @@ function renderAhorro() {
     const fePct = Math.min(100, Math.round((db.fondoEmergencia.saldoCents / feMeta) * 100));
     body = `
       <div class="fp-card p-5 space-y-4 text-xs">
-        <div class="flex flex-wrap justify-between items-start gap-3">
-          <div>
-            <span class="text-[11px] uppercase font-bold text-pos">Fondo de Emergencia (${db.fondoEmergencia.mesesMeta} meses de ingreso)</span>
-            <p class="text-3xl font-black mt-1">${fmtCents(db.fondoEmergencia.saldoCents)}</p>
-            <p class="text-muted mt-0.5">Meta recomendada: ${fmtCents(feMeta)} (${fePct}% completado)</p>
+        <div class="flex flex-wrap justify-between items-center gap-4">
+          <div class="flex items-center gap-4">
+            ${renderSvgRing(fePct, 64, 6, 'var(--green)')}
+            <div>
+              <span class="text-[11px] uppercase font-bold text-pos">Fondo de Emergencia (${db.fondoEmergencia.mesesMeta} meses)</span>
+              <p class="text-3xl font-black mt-0.5 tabular-nums">${fmtCents(db.fondoEmergencia.saldoCents)}</p>
+              <p class="text-muted">Meta recomendada: ${fmtCents(feMeta)}</p>
+            </div>
           </div>
-          <div class="flex items-center gap-2">
-            <label class="text-muted">Meses objetivo:</label>
-            <select onchange="db.fondoEmergencia.mesesMeta=Number(this.value);saveDB();render()" class="fp-input px-2.5 py-1.5">
-              ${[3, 4, 6, 9, 12].map(m => `<option value="${m}" ${db.fondoEmergencia.mesesMeta === m ? 'selected' : ''}>${m} meses</option>`).join('')}
-            </select>
-          </div>
+          <select onchange="db.fondoEmergencia.mesesMeta=Number(this.value);saveDB();render()" class="fp-input px-3 py-2">
+            ${[3, 4, 6, 9, 12].map(m => `<option value="${m}" ${db.fondoEmergencia.mesesMeta === m ? 'selected' : ''}>Meta: ${m} meses</option>`).join('')}
+          </select>
         </div>
-        <div class="w-full h-3 rounded-full fp-soft overflow-hidden"><div class="bg-pos h-3 rounded-full" style="width:${fePct}%"></div></div>
         <div class="flex flex-wrap gap-2">
-          <input id="feVal" type="number" step="0.01" value="500" placeholder="$ Importe" class="fp-input w-40 px-3 py-2 font-bold">
-          <button onclick="moveFondoEmergencia(1)" class="tap fp-btn-pos px-4 py-2">+ Aportar al Fondo</button>
+          <input id="feVal" type="number" step="0.01" value="500" class="fp-input w-40 px-3 py-2 font-bold tabular-nums">
+          <button onclick="moveFondoEmergencia(1)" class="tap fp-btn-pos px-4 py-2">+ Aportar</button>
           <button onclick="moveFondoEmergencia(-1)" class="tap fp-btn-ghost px-4 py-2 text-neg">- Retirar</button>
         </div>
       </div>
@@ -903,24 +913,24 @@ function renderAhorro() {
 
   return `
     <div class="grid grid-cols-3 gap-2.5 text-xs">
-      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">Total Ahorro</span><strong class="text-lg font-black text-pos">${fmtCents(s.ahorroAcumuladoCents)}</strong></div>
-      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">En Metas</span><strong class="text-lg font-black text-vio">${fmtCents(s.metasCents)}</strong></div>
-      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">Fondo Emergencia</span><strong class="text-lg font-black">${fmtCents(s.fondoEmergenciaCents)}</strong></div>
+      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">Total Ahorro</span><strong class="text-lg font-black text-pos tabular-nums">${fmtCents(s.ahorroAcumuladoCents)}</strong></div>
+      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">En Metas</span><strong class="text-lg font-black text-vio tabular-nums">${fmtCents(s.metasCents)}</strong></div>
+      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">Emergencia</span><strong class="text-lg font-black tabular-nums">${fmtCents(s.fondoEmergenciaCents)}</strong></div>
     </div>
-
     <div class="flex gap-1.5">
       <button onclick="ui.ahorroTab='metas';render()" class="fp-pill tap ${ui.ahorroTab === 'metas' ? 'active' : ''}">Metas (${db.metas.length})</button>
       <button onclick="ui.ahorroTab='apartados';render()" class="fp-pill tap ${ui.ahorroTab === 'apartados' ? 'active' : ''}">Apartados (${db.apartados.length})</button>
-      <button onclick="ui.ahorroTab='emergencia';render()" class="fp-pill tap ${ui.ahorroTab === 'emergencia' ? 'active' : ''}">Fondo de Emergencia</button>
+      <button onclick="ui.ahorroTab='emergencia';render()" class="fp-pill tap ${ui.ahorroTab === 'emergencia' ? 'active' : ''}">Emergencia</button>
     </div>
     ${body}
   `;
 }
 
-// ==================== 5. ANÁLISIS (ESTADÍSTICAS, ASISTENTE IA, REPORTES) ====================
+// ==================== 5. ANÁLISIS ====================
 function renderAnalisis() {
   const s = getFinancialSummary(db, ui.periodMode);
   const an = getAnalytics(db);
+  const hs = getFinancialHealthScore(db);
   let body = '';
 
   if (ui.anTab === 'stats') {
@@ -928,99 +938,87 @@ function renderAnalisis() {
     const diffPct = s.gastosPrevCents > 0 ? Math.round((diffGas / s.gastosPrevCents) * 100) : 0;
 
     body = `
+      <!-- DESGLOSE DEL SEMÁFORO -->
+      <div class="fp-card p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
+        <div class="flex items-center gap-3.5">
+          ${renderSvgRing(hs.score, 62, 6, hs.color, String(hs.score))}
+          <div>
+            <div class="flex items-center gap-2"><strong class="text-sm">Salud Financiera</strong><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${hs.badgeClass}">${hs.estado}</span></div>
+            <p class="text-muted mt-0.5 max-w-md">${esc(hs.accionPrioritaria)}</p>
+          </div>
+        </div>
+        <div class="grid grid-cols-4 gap-2 text-center text-[10px] tabular-nums">
+          <div class="fp-soft px-2.5 py-2"><span class="text-muted block">Liquidez</span><strong>${hs.pilares.pLiq}/25</strong></div>
+          <div class="fp-soft px-2.5 py-2"><span class="text-muted block">Ahorro</span><strong>${hs.pilares.pAho}/25</strong></div>
+          <div class="fp-soft px-2.5 py-2"><span class="text-muted block">Deuda</span><strong>${hs.pilares.pDeuda}/25</strong></div>
+          <div class="fp-soft px-2.5 py-2"><span class="text-muted block">Presup.</span><strong>${hs.pilares.pPres}/25</strong></div>
+        </div>
+      </div>
+
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-        <div class="fp-card p-4">
-          <span class="text-[10px] uppercase text-muted font-bold block">Patrimonio Neto</span>
-          <strong class="text-xl font-black ${s.patrimonioNetoCents < 0 ? 'text-neg' : 'text-pos'}">${fmtCents(s.patrimonioNetoCents)}</strong>
-          <span class="block text-[10px] text-muted mt-0.5">Activos − Pasivos</span>
-        </div>
-        <div class="fp-card p-4">
-          <span class="text-[10px] uppercase text-muted font-bold block">Vs. Periodo Anterior</span>
-          <strong class="text-xl font-black ${diffGas > 0 ? 'text-neg' : 'text-pos'}">${diffGas > 0 ? '+' : ''}${diffPct}%</strong>
-          <span class="block text-[10px] text-muted mt-0.5">Antes: ${fmtCents(s.gastosPrevCents)}</span>
-        </div>
-        <div class="fp-card p-4">
-          <span class="text-[10px] uppercase text-muted font-bold block">Gastos Hormiga (≤${fmtCents(an.umbralHormigaCents, false)})</span>
-          <strong class="text-xl font-black text-warn">${fmtCents(an.hormigaTotalCents)}</strong>
-          <span class="block text-[10px] text-muted mt-0.5">${an.hormigaCount} compras (${an.hormigaPct}% del mes)</span>
-        </div>
-        <div class="fp-card p-4">
-          <span class="text-[10px] uppercase text-muted font-bold block">Gastos Recurrentes</span>
-          <strong class="text-xl font-black text-vio">${fmtCents(an.recMensualCents)}/mes</strong>
-          <span class="block text-[10px] text-muted mt-0.5">${fmtCents(an.recAnualCents)} al año</span>
-        </div>
+        <div class="fp-card p-4"><span class="text-[10px] uppercase text-muted font-bold block">Patrimonio Neto</span><strong class="text-xl font-black tabular-nums ${s.patrimonioNetoCents < 0 ? 'text-neg' : 'text-pos'}">${fmtCents(s.patrimonioNetoCents)}</strong></div>
+        <div class="fp-card p-4"><span class="text-[10px] uppercase text-muted font-bold block">Vs. Periodo Ant.</span><strong class="text-xl font-black tabular-nums ${diffGas > 0 ? 'text-neg' : 'text-pos'}">${diffGas > 0 ? '+' : ''}${diffPct}%</strong><span class="block text-[10px] text-muted">Antes: ${fmtCents(s.gastosPrevCents)}</span></div>
+        <div class="fp-card p-4"><span class="text-[10px] uppercase text-muted font-bold block">Gastos Hormiga</span><strong class="text-xl font-black text-warn tabular-nums">${fmtCents(an.hormigaTotalCents)}</strong><span class="block text-[10px] text-muted">${an.hormigaCount} compras (${an.hormigaPct}%)</span></div>
+        <div class="fp-card p-4"><span class="text-[10px] uppercase text-muted font-bold block">Recurrentes</span><strong class="text-xl font-black text-vio tabular-nums">${fmtCents(an.recMensualCents)}/mes</strong><span class="block text-[10px] text-muted">${fmtCents(an.recAnualCents)}/año</span></div>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div class="fp-card p-4"><h4 class="text-xs font-extrabold uppercase text-muted mb-3">Ingresos vs. Gastos (Últimos 6 meses)</h4><div class="h-60"><canvas id="chartMonthly"></canvas></div></div>
+        <div class="fp-card p-4"><h4 class="text-xs font-extrabold uppercase text-muted mb-3">Ingresos vs. Gastos (6 meses)</h4><div class="h-60"><canvas id="chartMonthly"></canvas></div></div>
         <div class="fp-card p-4"><h4 class="text-xs font-extrabold uppercase text-muted mb-3">Gastos por Categoría (Mes actual)</h4><div class="h-60"><canvas id="chartCategory"></canvas></div></div>
       </div>
-
-      <div class="fp-card p-4"><h4 class="text-xs font-extrabold uppercase text-muted mb-3">Evolución del Ahorro Mensual (Ingresos − Gastos)</h4><div class="h-52"><canvas id="chartSavings"></canvas></div></div>
+      <div class="fp-card p-4"><h4 class="text-xs font-extrabold uppercase text-muted mb-3">Evolución del Ahorro Mensual</h4><div class="h-52"><canvas id="chartSavings"></canvas></div></div>
     `;
   } else if (ui.anTab === 'ia') {
     const prompts = [
       '¿Cuánto he gastado este mes?',
       '¿Cuánto he gastado en alimentación?',
       '¿Cuánto puedo gastar hoy?',
-      '¿Cómo voy con mis ahorros?',
-      '¿Qué categoría consume más dinero?',
       '¿Qué pasaría si ahorro $500 adicionales por quincena?',
       '¿Cuándo terminaré de pagar mis deudas?'
     ];
     body = `
       <div class="fp-card p-4 space-y-3 text-xs">
-        <div class="flex items-center gap-2.5">
-          <div class="w-9 h-9 rounded-xl bg-vio-soft text-vio flex items-center justify-center"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
-          <div>
-            <h3 class="font-extrabold text-sm">Asistente de Inteligencia Financiera</h3>
-            <p class="text-[11px] text-muted">Analiza exclusivamente tus datos reales y distingue cifras confirmadas de proyecciones.</p>
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-vio-soft text-vio flex items-center justify-center"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+            <div>
+              <h3 class="font-extrabold text-sm">Contador IA Multi-Modelo</h3>
+              <p class="text-[11px] text-muted">Cascada automática Gemini (3.5 Flash-Lite → 3.8 Flash → 4 Hydrogen → 2.5 Flash) sobre datos reales.</p>
+            </div>
           </div>
         </div>
-
-        <div class="flex flex-wrap gap-1.5">
-          ${prompts.map(p => `<button onclick="askFinancialAI('${esc(p)}')" class="tap px-2.5 py-1.5 rounded-lg fp-soft text-[11px] font-semibold hover:text-vio">${esc(p)}</button>`).join('')}
-        </div>
-
+        <div class="flex flex-wrap gap-1.5">${prompts.map(p => `<button onclick="askFinancialAI('${esc(p)}')" class="tap px-2.5 py-1.5 rounded-lg fp-soft text-[11px] font-semibold hover:text-vio">${esc(p)}</button>`).join('')}</div>
         <div id="aiChatBox" class="space-y-2.5 max-h-80 overflow-y-auto fp-soft p-3.5">
           ${ui.aiMessages.length ? ui.aiMessages.map(m => `
             <div class="${m.role === 'user' ? 'text-right' : 'text-left'}">
               <div class="inline-block max-w-[90%] px-3.5 py-2 rounded-xl ${m.role === 'user' ? 'bg-vio text-white font-semibold' : 'fp-card'}">${m.html}</div>
             </div>
-          `).join('') : '<p class="text-muted">Toca una pregunta rápida arriba o escribe tu consulta financiera abajo.</p>'}
+          `).join('') : '<p class="text-muted">Haz una pregunta sobre tus gastos, metas, quincena o deudas.</p>'}
         </div>
-
         <form onsubmit="event.preventDefault();askFinancialAI()" class="flex gap-2">
-          <input id="aiInput" type="text" placeholder="Pregunta sobre tus gastos, ahorro o deudas..." class="fp-input flex-1 px-3.5 py-2.5">
+          <input id="aiInput" type="text" placeholder="Ej: ¿Puedo comprar algo de $3,500 a 6 MSI?" class="fp-input flex-1 px-3.5 py-2.5">
           <button type="submit" class="tap fp-btn-primary px-4 py-2.5">Consultar</button>
         </form>
       </div>
     `;
   } else {
     const reports = [
-      { id: 'mensual', title: 'Resumen Mensual', desc: 'Activos, pasivos, patrimonio, ingresos y gastos del mes actual.' },
+      { id: 'mensual', title: 'Resumen Mensual', desc: 'Activos, pasivos, patrimonio, ingresos y gastos del mes.' },
       { id: 'anual', title: 'Resumen Anual', desc: 'Comparativo mes por mes del año en curso.' },
-      { id: 'ingresos', title: 'Historial de Ingresos', desc: 'Todos los ingresos registrados con cuenta y categoría.' },
-      { id: 'gastos', title: 'Historial de Gastos', desc: 'Todos los gastos detallados por categoría y subcategoría.' },
-      { id: 'deudas', title: 'Reporte de Deudas', desc: 'Saldos pendientes, tasas anuales, pagos mínimos y vencimientos.' },
-      { id: 'ahorro', title: 'Reporte de Objetivos de Ahorro', desc: 'Metas, avances, apartados y fondo de emergencia.' }
+      { id: 'ingresos', title: 'Historial de Ingresos', desc: 'Ingresos registrados con cuenta y categoría.' },
+      { id: 'gastos', title: 'Historial de Gastos', desc: 'Gastos detallados por categoría y subcategoría.' },
+      { id: 'deudas', title: 'Reporte de Deudas', desc: 'Saldos pendientes, tasas, mínimos y vencimientos.' },
+      { id: 'ahorro', title: 'Reporte de Ahorro', desc: 'Metas, avances, apartados y fondo de emergencia.' }
     ];
     body = `
       <div class="fp-card p-4 flex flex-wrap justify-between items-center gap-3 text-xs">
-        <div>
-          <h3 class="font-extrabold text-sm">Libro Completo en Excel</h3>
-          <p class="text-muted">Descarga un solo archivo Excel (.xls) con las 6 hojas de reporte listas para abrir.</p>
-        </div>
-        <button onclick="exportReportExcel('completo')" class="tap fp-btn-pos px-4 py-2.5"><i class="fa-solid fa-file-excel mr-1.5"></i>Exportar Libro Completo (.xls)</button>
+        <div><h3 class="font-extrabold text-sm">Libro Completo en Excel</h3><p class="text-muted">Un solo archivo .xls con los 6 reportes en pestañas separadas.</p></div>
+        <button onclick="exportReportExcel('completo')" class="tap fp-btn-pos px-4 py-2.5"><i class="fa-solid fa-file-excel mr-1.5"></i>Exportar Libro Completo</button>
       </div>
-
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
         ${reports.map(r => `
           <div class="fp-card p-4 space-y-3">
-            <div>
-              <h4 class="font-extrabold text-sm">${r.title}</h4>
-              <p class="text-[11px] text-muted mt-0.5">${r.desc}</p>
-            </div>
+            <div><h4 class="font-extrabold text-sm">${r.title}</h4><p class="text-[11px] text-muted mt-0.5">${r.desc}</p></div>
             <div class="flex flex-wrap gap-2">
               <button onclick="exportReportCSV('${r.id}')" class="tap fp-btn-ghost px-3 py-1.5"><i class="fa-solid fa-file-csv mr-1 text-vio"></i>CSV</button>
               <button onclick="exportReportExcel('${r.id}')" class="tap fp-btn-ghost px-3 py-1.5"><i class="fa-solid fa-file-excel mr-1 text-pos"></i>Excel</button>
@@ -1035,97 +1033,40 @@ function renderAnalisis() {
   return `
     <div class="flex gap-1.5">
       <button onclick="ui.anTab='stats';render()" class="fp-pill tap ${ui.anTab === 'stats' ? 'active' : ''}">Estadísticas</button>
-      <button onclick="ui.anTab='ia';render()" class="fp-pill tap ${ui.anTab === 'ia' ? 'active' : ''}">Asistente IA</button>
-      <button onclick="ui.anTab='reportes';render()" class="fp-pill tap ${ui.anTab === 'reportes' ? 'active' : ''}">Reportes y Exportar</button>
+      <button onclick="ui.anTab='ia';render()" class="fp-pill tap ${ui.anTab === 'ia' ? 'active' : ''}">Contador IA</button>
+      <button onclick="ui.anTab='reportes';render()" class="fp-pill tap ${ui.anTab === 'reportes' ? 'active' : ''}">Reportes</button>
     </div>
     ${body}
   `;
 }
 
-// ==================== 6. CONFIGURACIÓN (SECCIÓN SECUNDARIA) ====================
+// ==================== 6. CONFIGURACIÓN ====================
 function renderConfig() {
   const hasBio = !!(localStorage.getItem('FP2_BIO_CRED') && localStorage.getItem('FP2_BIO_KEY'));
   return `
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
-      <!-- Preferencias generales -->
+      <!-- Asistente de Perfil y Preferencias -->
       <div class="fp-card p-4 space-y-3">
-        <h3 class="font-extrabold text-sm">Preferencias Generales</h3>
+        <div class="flex justify-between items-center">
+          <h3 class="font-extrabold text-sm">Perfil y Preferencias</h3>
+          <button onclick="openOnboardingWizard()" class="tap px-3 py-1.5 rounded-lg bg-vio-soft text-vio font-bold"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Asistente de Perfil</button>
+        </div>
         <div class="grid grid-cols-2 gap-2.5">
-          <div>
-            <label class="text-[10px] text-muted block mb-1">Apariencia</label>
-            <button onclick="toggleTheme()" class="tap fp-btn-ghost w-full py-2">${db.config.tema === 'light' ? '☀️ Modo Claro' : '🌙 Modo Oscuro'}</button>
-          </div>
-          <div>
-            <label class="text-[10px] text-muted block mb-1">Moneda</label>
-            <select onchange="db.config.moneda=this.value;saveDB();render()" class="fp-input w-full px-2.5 py-2">
-              ${Object.entries(CURRENCY_MAP).map(([k, v]) => `<option value="${k}" ${db.config.moneda === k ? 'selected' : ''}>${v.label}</option>`).join('')}
-            </select>
-          </div>
-          <div>
-            <label class="text-[10px] text-muted block mb-1">Umbral Gasto Hormiga ($)</label>
-            <input type="number" value="${fromCents(db.config.umbralHormigaCents)}" onchange="db.config.umbralHormigaCents=toCents(this.value);saveDB();toast('Umbral actualizado')" class="fp-input w-full px-3 py-2">
-          </div>
-          <div>
-            <label class="text-[10px] text-muted block mb-1">Recordatorios (días antes)</label>
-            <input type="number" min="0" max="15" value="${db.config.diasRecordatorio}" onchange="db.config.diasRecordatorio=Number(this.value);saveDB();toast('Guardado')" class="fp-input w-full px-3 py-2">
-          </div>
+          <div><label class="text-[10px] text-muted block mb-1">Apariencia</label><button onclick="toggleTheme()" class="tap fp-btn-ghost w-full py-2">${db.config.tema === 'light' ? '☀️ Modo Claro' : '🌙 Modo Oscuro'}</button></div>
+          <div><label class="text-[10px] text-muted block mb-1">Moneda</label><select onchange="db.config.moneda=this.value;saveDB();render()" class="fp-input w-full px-2.5 py-2">${Object.entries(CURRENCY_MAP).map(([k, v]) => `<option value="${k}" ${db.config.moneda === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
+          <div><label class="text-[10px] text-muted block mb-1">Umbral Hormiga ($)</label><input type="number" value="${fromCents(db.config.umbralHormigaCents)}" onchange="db.config.umbralHormigaCents=toCents(this.value);saveDB();toast('Guardado')" class="fp-input w-full px-3 py-2"></div>
+          <div><label class="text-[10px] text-muted block mb-1">Recordatorios (días)</label><input type="number" min="0" max="15" value="${db.config.diasRecordatorio}" onchange="db.config.diasRecordatorio=Number(this.value);saveDB();toast('Guardado')" class="fp-input w-full px-3 py-2"></div>
         </div>
       </div>
 
-      <!-- Seguridad y Sesiones -->
-      <div class="fp-card p-4 space-y-3">
-        <h3 class="font-extrabold text-sm">Seguridad, PIN y Face ID</h3>
-        <p class="text-[11px] text-muted">El PIN se valida con hash SHA-256 en Apps Script como control de acceso de sesión (no sustituye el cifrado de tu cuenta de Google Drive).</p>
-        <div class="flex gap-2">
-          <input id="cfgPinNew" type="password" inputmode="numeric" maxlength="6" placeholder="Nuevo PIN (6 dígitos o vacío para quitar)" class="fp-input flex-1 px-3 py-2">
-          <button onclick="setupPinFromConfig()" class="tap fp-btn-primary px-4 py-2">${hasPin ? 'Actualizar PIN' : 'Activar PIN'}</button>
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <button onclick="${hasBio ? 'disableBiometrics()' : 'setupBiometrics()'}" class="tap px-3.5 py-2 rounded-xl bg-pos-soft text-pos font-bold">
-            <i class="fa-solid fa-fingerprint mr-1"></i>${hasBio ? 'Desactivar Face ID' : 'Activar Face ID / Huella'}
-          </button>
-          <select onchange="db.config.autoLockMode=this.value;saveDB();resetIdleTimer();toast('Bloqueo actualizado')" class="fp-input px-2.5 py-2">
-            <option value="30" ${db.config.autoLockMode === '30' ? 'selected' : ''}>Bloquear tras 30 min</option>
-            <option value="15" ${db.config.autoLockMode === '15' ? 'selected' : ''}>Bloquear tras 15 min</option>
-            <option value="off" ${db.config.autoLockMode === 'off' ? 'selected' : ''}>Solo al cerrar sesión</option>
-            <option value="hide" ${db.config.autoLockMode === 'hide' ? 'selected' : ''}>Al salir de la app</option>
-          </select>
-        </div>
-      </div>
-
-      <!-- Categorías Personalizadas -->
-      <div class="fp-card p-4 space-y-3">
-        <h3 class="font-extrabold text-sm">Categorías y Subcategorías Personalizadas</h3>
-        <form onsubmit="event.preventDefault();addCustomCategory()" class="grid grid-cols-3 gap-2">
-          <input id="ccNom" type="text" placeholder="Categoría" required class="fp-input px-3 py-2">
-          <input id="ccSub" type="text" placeholder="Subcategorías (coma)" class="fp-input px-3 py-2">
-          <button type="submit" class="tap fp-btn-primary py-2">+ Agregar</button>
-        </form>
-        <div class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
-          ${db.categorias.map(c => `<span class="px-2.5 py-1 rounded-lg fp-soft flex items-center gap-1.5"><i class="fa-solid ${c.icono} text-vio"></i>${esc(c.nombre)}</span>`).join('')}
-        </div>
-      </div>
-
-      <!-- Favoritos / Plantillas -->
-      <div class="fp-card p-4 space-y-3">
-        <h3 class="font-extrabold text-sm">Plantillas y Favoritos</h3>
-        <div class="divide-y border-fp max-h-40 overflow-y-auto">
-          ${db.favoritos.length ? db.favoritos.map(f => `
-            <div class="py-2 flex justify-between items-center">
-              <span><strong>${esc(f.nombre)}</strong> • ${fmtCents(f.montoCents)} • ${esc(getAccountName(f.cuentaId))}</span>
-              <button onclick="deleteFavorite(${f.id})" class="text-muted hover:text-neg">×</button>
-            </div>
-          `).join('') : '<p class="text-muted py-2">Marca "Guardar como favorito" al registrar un movimiento.</p>'}
-        </div>
-      </div>
-
-      <!-- Conexión Sheets y Atajo iPhone -->
+      <!-- Conexión Sheets, IA Multi-Modelo y Atajo iPhone -->
       <div class="fp-card p-4 space-y-2.5">
         <div class="flex flex-wrap justify-between items-center gap-2">
-          <h3 class="font-extrabold text-sm"><i class="fa-brands fa-apple mr-1"></i>Conexión Sheets y Atajo iPhone</h3>
-          <div class="flex gap-1.5">
-            <button onclick="testCloudConnection()" class="tap px-3 py-1.5 rounded-lg bg-pos-soft text-pos font-bold">Probar Sheets</button>
-            <button onclick="fetchOrRotateShortcutKey(false)" class="tap px-3 py-1.5 rounded-lg bg-vio-soft text-vio font-bold">${shortcutKey ? 'Recargar llave' : 'Generar llave'}</button>
+          <h3 class="font-extrabold text-sm">Sheets, IA y Atajo iPhone</h3>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="testCloudConnection()" class="tap px-2.5 py-1.5 rounded-lg bg-pos-soft text-pos font-bold">Probar Sheets</button>
+            <button onclick="testAIConnection()" class="tap px-2.5 py-1.5 rounded-lg bg-vio-soft text-vio font-bold">Probar IA</button>
+            <button onclick="fetchOrRotateShortcutKey(false)" class="tap px-2.5 py-1.5 rounded-lg fp-soft text-muted font-bold">${shortcutKey ? 'Llave iOS' : 'Generar llave'}</button>
           </div>
         </div>
         <div id="connDiagResult" class="hidden fp-soft p-2.5 text-[11px] font-semibold text-vio"></div>
@@ -1135,28 +1076,242 @@ function renderConfig() {
         </div>
       </div>
 
-      <!-- Respaldos, Restauración y Reinicio -->
+      <!-- Seguridad -->
       <div class="fp-card p-4 space-y-3">
-        <h3 class="font-extrabold text-sm">Respaldos y Restauración</h3>
-        <div class="flex flex-wrap gap-2">
-          <button onclick="exportBackupJSON()" class="tap fp-btn-ghost px-3.5 py-2"><i class="fa-solid fa-download mr-1"></i>Respaldo JSON</button>
-          <button onclick="triggerRestoreBackup()" class="tap fp-btn-ghost px-3.5 py-2"><i class="fa-solid fa-upload mr-1 text-vio"></i>Restaurar JSON</button>
-          <button onclick="confirmFactoryReset()" class="tap px-3.5 py-2 rounded-xl bg-neg-soft text-neg font-bold"><i class="fa-solid fa-rotate-left mr-1"></i>Reiniciar de 0</button>
+        <h3 class="font-extrabold text-sm">Seguridad (Sesión de 30 días)</h3>
+        <div class="flex gap-2">
+          <input id="cfgPinNew" type="password" inputmode="numeric" maxlength="6" placeholder="PIN 6 dígitos (vacío para quitar)" class="fp-input flex-1 px-3 py-2">
+          <button onclick="setupPinFromConfig()" class="tap fp-btn-primary px-4 py-2">${hasPin ? 'Actualizar' : 'Activar PIN'}</button>
         </div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <button onclick="${hasBio ? 'disableBiometrics()' : 'setupBiometrics()'}" class="tap px-3 py-2 rounded-xl bg-pos-soft text-pos font-bold"><i class="fa-solid fa-fingerprint mr-1"></i>${hasBio ? 'Quitar Face ID' : 'Activar Face ID'}</button>
+          <select onchange="db.config.autoLockMode=this.value;saveDB();resetIdleTimer();toast('Guardado')" class="fp-input px-2.5 py-2">
+            <option value="off" ${(db.config.autoLockMode||'off') === 'off' ? 'selected' : ''}>Solo al cerrar sesión (Recomendado)</option>
+            <option value="30" ${db.config.autoLockMode === '30' ? 'selected' : ''}>Tras 30 min sin uso</option>
+            <option value="15" ${db.config.autoLockMode === '15' ? 'selected' : ''}>Tras 15 min sin uso</option>
+            <option value="hide" ${db.config.autoLockMode === 'hide' ? 'selected' : ''}>Al salir de la app</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Respaldos y Categorías -->
+      <div class="fp-card p-4 space-y-3">
+        <h3 class="font-extrabold text-sm">Respaldos y Categorías</h3>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="exportBackupJSON()" class="tap fp-btn-ghost px-3 py-2"><i class="fa-solid fa-download mr-1"></i>Respaldo JSON</button>
+          <label for="restoreJsonInput" class="tap cursor-pointer fp-btn-ghost px-3 py-2 inline-flex items-center"><i class="fa-solid fa-upload mr-1 text-vio"></i>Restaurar JSON</label>
+          <button onclick="confirmFactoryReset()" class="tap px-3 py-2 rounded-xl bg-neg-soft text-neg font-bold"><i class="fa-solid fa-rotate-left mr-1"></i>Reiniciar de 0</button>
+        </div>
+        <form onsubmit="event.preventDefault();addCustomCategory()" class="grid grid-cols-3 gap-2 pt-2 border-t border-fp">
+          <input id="ccNom" type="text" placeholder="Nueva categoría" required class="fp-input px-2.5 py-1.5">
+          <input id="ccSub" type="text" placeholder="Subcategorías (,)" class="fp-input px-2.5 py-1.5">
+          <button type="submit" class="tap fp-btn-primary py-1.5">+ Categoría</button>
+        </form>
       </div>
     </div>
 
-    <!-- Historial de modificaciones -->
     <div class="fp-card p-4 space-y-2 text-xs">
       <h3 class="font-extrabold text-sm">Historial de Modificaciones</h3>
-      <div class="divide-y border-fp max-h-48 overflow-y-auto">
-        ${db.historialCambios.length ? db.historialCambios.slice(0, 15).map(h => `
-          <div class="py-2 flex justify-between gap-2">
-            <span><strong>${esc(h.accion)}:</strong> ${esc(h.detalle)}</span>
-            <span class="text-muted shrink-0 text-[10px]">${esc(h.fechaHora)}</span>
-          </div>
-        `).join('') : '<p class="text-muted py-3">Sin modificaciones registradas aún.</p>'}
+      <div class="fp-divider max-h-44 overflow-y-auto">
+        ${db.historialCambios.length ? db.historialCambios.slice(0, 12).map(h => `<div class="py-2 flex justify-between gap-2"><span><strong>${esc(h.accion)}:</strong> ${esc(h.detalle)}</span><span class="text-muted text-[10px] shrink-0">${esc(h.fechaHora)}</span></div>`).join('') : '<p class="text-muted py-3">Sin registros.</p>'}
       </div>
+    </div>
+  `;
+}
+
+// ==================== WIZARD 1: ENTREVISTA INICIAL (ONBOARDING 5 PASOS) ====================
+function renderOnboardingWizardHtml(w) {
+  const step = w.step;
+  const pct = Math.round((step / 6) * 100);
+  const header = `
+    <div class="flex justify-between items-center mb-3">
+      <div>
+        <span class="text-[10px] uppercase font-extrabold text-vio tracking-wider">Asistente de Contador • Paso ${Math.min(step, 5)} de 5</span>
+        <h3 class="text-base font-extrabold mt-0.5">${['', '¿Cómo son tus ingresos?', '¿Dónde está tu dinero hoy?', 'Tus pagos fijos y suscripciones', '¿Tienes deudas o MSI?', 'Tu objetivo principal', 'Tu Plan Listo'][step]}</h3>
+      </div>
+      <button onclick="closeWizardModal()" class="tap w-8 h-8 rounded-full fp-soft text-muted">✕</button>
+    </div>
+    <div class="w-full h-1.5 rounded-full fp-soft overflow-hidden mb-4"><div class="bg-vio h-1.5 rounded-full transition-all" style="width:${pct}%"></div></div>
+  `;
+
+  let body = '';
+  if (step === 1) {
+    body = `
+      <div class="space-y-3 text-xs">
+        <p class="text-muted">Con esto calculo tu presupuesto real y cuánto puedes gastar al día.</p>
+        <div>
+          <label class="text-[11px] font-bold block mb-1">Frecuencia de cobro</label>
+          <div class="grid grid-cols-3 gap-2">
+            ${[['quincenal', 'Quincenal'], ['mensual', 'Mensual'], ['semanal', 'Semanal']].map(([k, lb]) => `
+              <button type="button" onclick="wizardState.data.frecuenciaPago='${k}';renderWizard()" class="tap py-2.5 rounded-xl font-bold border ${w.data.frecuenciaPago === k ? 'bg-vio-soft border-[#6366F1] text-vio' : 'fp-soft text-muted'}">${lb}</button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="text-[11px] font-bold block mb-1">Monto neto por pago ($)</label><input id="obMonto" type="number" step="0.01" value="${w.data.montoPago}" oninput="wizardState.data.montoPago=this.value" class="fp-input w-full px-3 py-2.5 font-black tabular-nums"></div>
+          <div><label class="text-[11px] font-bold block mb-1">Día(s) de cobro</label><input id="obDias" type="text" value="${esc(w.data.fechasPago)}" oninput="wizardState.data.fechasPago=this.value" placeholder="15,30" class="fp-input w-full px-3 py-2.5"></div>
+        </div>
+      </div>
+    `;
+  } else if (step === 2) {
+    body = `
+      <div class="space-y-2.5 text-xs">
+        <p class="text-muted">Activa las cuentas que usas hoy y escribe su saldo actual (puedes dejar $0 si prefieres).</p>
+        ${w.data.cuentas.map((c, idx) => `
+          <div class="fp-soft p-3 flex items-center justify-between gap-2">
+            <label class="flex items-center gap-2 font-bold cursor-pointer">
+              <input type="checkbox" ${c.checked ? 'checked' : ''} onchange="wizardState.data.cuentas[${idx}].checked=this.checked;renderWizard()" class="accent-[#6366F1]">
+              <span>${esc(c.nombre)}</span>
+            </label>
+            <input type="number" step="0.01" value="${c.saldo}" ${c.checked ? '' : 'disabled'} oninput="wizardState.data.cuentas[${idx}].saldo=this.value" placeholder="$ 0" class="fp-input w-28 px-2.5 py-1.5 font-bold tabular-nums text-right ${c.checked ? '' : 'opacity-40'}">
+          </div>
+        `).join('')}
+      </div>
+    `;
+  } else if (step === 3) {
+    body = `
+      <div class="space-y-2.5 text-xs">
+        <p class="text-muted">Marca los gastos fijos o suscripciones que pagas al mes para apartarlos automáticamente.</p>
+        <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
+          ${w.data.recurrentes.map((r, idx) => `
+            <div class="fp-soft p-2.5 flex items-center justify-between gap-2">
+              <label class="flex items-center gap-2 font-bold cursor-pointer">
+                <input type="checkbox" ${r.checked ? 'checked' : ''} onchange="wizardState.data.recurrentes[${idx}].checked=this.checked;renderWizard()" class="accent-[#10B981]">
+                <span>${esc(r.nombre)}</span>
+              </label>
+              <input type="number" step="0.01" value="${r.monto}" ${r.checked ? '' : 'disabled'} oninput="wizardState.data.recurrentes[${idx}].monto=this.value" class="fp-input w-24 px-2 py-1 font-bold tabular-nums text-right ${r.checked ? '' : 'opacity-40'}">
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  } else if (step === 4) {
+    body = `
+      <div class="space-y-3 text-xs">
+        <p class="text-muted">Opcional: agrega si pagas algún préstamo o compras a meses sin intereses (MSI).</p>
+        <div class="grid grid-cols-3 gap-2">
+          <input id="obDeudaNom" type="text" placeholder="Ej. Mercado Libre" class="fp-input col-span-3 sm:col-span-1 px-3 py-2">
+          <input id="obDeudaSal" type="number" step="0.01" placeholder="$ Total pendiente" class="fp-input px-3 py-2">
+          <input id="obDeudaMin" type="number" step="0.01" placeholder="$ Pago mensual" class="fp-input px-3 py-2">
+        </div>
+        <button type="button" onclick="addOnboardingDebt()" class="tap fp-btn-ghost w-full py-2 text-vio">+ Agregar deuda a la lista</button>
+        <div class="fp-divider">
+          ${w.data.deudas.length ? w.data.deudas.map((d, i) => `
+            <div class="py-2 flex justify-between items-center">
+              <span><strong>${esc(d.nombre)}</strong> • Pend: ${fmt(d.saldo)} • Pago/mes: ${fmt(d.pagoMinimo)}</span>
+              <button type="button" onclick="wizardState.data.deudas.splice(${i},1);renderWizard()" class="text-neg font-bold">×</button>
+            </div>
+          `).join('') : '<p class="text-muted text-center py-2">Sin deudas agregadas (puedes saltar este paso).</p>'}
+        </div>
+      </div>
+    `;
+  } else if (step === 5) {
+    const goals = [
+      ['control', 'Llegar sobrado a la quincena', 'Controlar fugas y saber cuánto gastar al día.'],
+      ['emergencia', 'Armar Fondo de Emergencia', 'Construir un colchón de 3 meses de tranquilidad.'],
+      ['deudas', 'Salir de deudas más rápido', 'Priorizar liquidación con Avalancha o Bola de Nieve.'],
+      ['meta', 'Ahorrar para un objetivo', 'Ej. auto, viaje, equipo o emprendimiento.']
+    ];
+    body = `
+      <div class="space-y-2.5 text-xs">
+        ${goals.map(([k, tit, sub]) => `
+          <button type="button" onclick="wizardState.data.objetivoPrincipal='${k}';renderWizard()" class="tap w-full text-left p-3 rounded-xl border ${w.data.objetivoPrincipal === k ? 'bg-vio-soft border-[#6366F1]' : 'fp-soft'}">
+            <strong class="block ${w.data.objetivoPrincipal === k ? 'text-vio' : ''}">${tit}</strong>
+            <span class="text-[11px] text-muted">${sub}</span>
+          </button>
+        `).join('')}
+        ${w.data.objetivoPrincipal === 'meta' ? `
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <input type="text" value="${esc(w.data.metaNombre)}" oninput="wizardState.data.metaNombre=this.value" placeholder="¿Para qué ahorras?" class="fp-input px-3 py-2">
+            <input type="number" value="${w.data.metaMonto}" oninput="wizardState.data.metaMonto=this.value" placeholder="$ Meta total" class="fp-input px-3 py-2">
+          </div>
+        ` : ''}
+      </div>
+    `;
+  } else {
+    const plan = w.plan;
+    body = `
+      <div class="space-y-3 text-xs">
+        ${w.loadingPlan ? '<p class="text-vio font-bold py-6 text-center"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Tu contador IA está armando tu plan personalizado...</p>' : `
+          <div class="p-3.5 rounded-xl bg-vio-soft text-vio font-semibold leading-relaxed">${esc(plan.consejo)} ${plan.modelUsed ? '<span class="block text-[10px] opacity-75 mt-1">Generado con ' + esc(plan.modelUsed) + '</span>' : ''}</div>
+          <div class="grid grid-cols-2 gap-2 tabular-nums">
+            <div class="fp-soft p-3"><span class="text-[10px] text-muted block">Ingreso Mensual</span><strong>${fmtCents(plan.ingresoMensualCents)}</strong></div>
+            <div class="fp-soft p-3"><span class="text-[10px] text-muted block">Ahorro Sugerido / Quincena</span><strong class="text-pos">${fmtCents(plan.ahorroQuincenalCents)}</strong></div>
+          </div>
+          <div class="fp-soft p-3 space-y-1.5">
+            <span class="text-[10px] uppercase font-bold text-muted block">Presupuestos Mensuales Propuestos</span>
+            ${(plan.presupuestos || []).map(p => `<div class="flex justify-between"><span>${esc(p.categoria)}</span><strong class="tabular-nums">${fmtCents(p.limiteCents)}</strong></div>`).join('')}
+          </div>
+          <p class="text-[11px] text-muted">Al confirmar se configurarán tus cuentas, pagos fijos, límites y primera meta (tus movimientos anteriores se conservan).</p>
+        `}
+      </div>
+    `;
+  }
+
+  const footer = `
+    <div class="flex justify-between items-center gap-2 mt-5 pt-3 border-t border-fp text-xs">
+      ${step > 1 && !w.loadingPlan ? `<button type="button" onclick="wizardState.step--;renderWizard()" class="tap fp-btn-ghost px-4 py-2.5">Atrás</button>` : `<button type="button" onclick="skipOnboarding()" class="tap text-muted font-bold px-2 py-2">Omitir por ahora</button>`}
+      ${step < 5 ? `<button type="button" onclick="wizardState.step++;renderWizard()" class="tap fp-btn-primary px-5 py-2.5">Siguiente →</button>`
+        : step === 5 ? `<button type="button" onclick="generateOnboardingPlan()" class="tap fp-btn-primary px-5 py-2.5"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Armar mi plan</button>`
+        : !w.loadingPlan ? `<button type="button" onclick="applyOnboardingPlan()" class="tap fp-btn-pos px-5 py-2.5">Aplicar y Empezar</button>` : ''}
+    </div>
+  `;
+  return header + body + footer;
+}
+
+// ==================== WIZARD 2: RITUAL DE CIERRE DE QUINCENA (60 SEG) ====================
+function renderRitualWizardHtml(w) {
+  const step = w.step;
+  const s = getFinancialSummary(db, 'quincenal');
+  return `
+    <div class="flex justify-between items-center mb-3">
+      <div>
+        <span class="text-[10px] uppercase font-extrabold text-pos tracking-wider">Ritual de Quincena • Paso ${step} de 3</span>
+        <h3 class="text-base font-extrabold mt-0.5">${['', '1. Confirma tu depósito', '2. Cuadra tus cuentas en 10 seg', '3. Reparto y Cierre'][step]}</h3>
+      </div>
+      <button onclick="closeWizardModal()" class="tap w-8 h-8 rounded-full fp-soft text-muted">✕</button>
+    </div>
+
+    <div class="space-y-3 text-xs">
+      ${step === 1 ? `
+        <p class="text-muted">Registra lo que cayó de nómina hoy (o déjalo en 0 si solo quieres cuadrar cuentas).</p>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="text-[10px] text-muted block mb-1">Monto depositado ($)</label><input type="number" step="0.01" value="${w.data.nomina}" oninput="wizardState.data.nomina=this.value" class="fp-input w-full px-3 py-2.5 font-black tabular-nums"></div>
+          <div><label class="text-[10px] text-muted block mb-1">Cuenta destino</label><select onchange="wizardState.data.cuentaId=Number(this.value)" class="fp-input w-full px-2.5 py-2.5">${db.cuentas.filter(c => c.tipo !== 'credito').map(c => `<option value="${c.id}" ${w.data.cuentaId === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></div>
+        </div>
+      ` : step === 2 ? `
+        <p class="text-muted">Abre tu app bancaria y pon cuánto tienes realmente hoy. Si hay diferencia por gastos olvidados, se cuadra sola.</p>
+        ${w.data.saldos.map((x, idx) => `
+          <div class="fp-soft p-3 flex justify-between items-center gap-2">
+            <div><strong class="block">${esc(x.nombre)}</strong><span class="text-[10px] text-muted">En app: ${fmtCents(x.actualCents)}</span></div>
+            <input type="number" step="0.01" value="${x.nuevo}" oninput="wizardState.data.saldos[${idx}].nuevo=this.value" class="fp-input w-32 px-2.5 py-1.5 font-bold tabular-nums text-right">
+          </div>
+        `).join('')}
+      ` : `
+        <p class="text-muted">Aparta automáticamente tu ahorro de esta quincena (asignación interna, no se cuenta como gasto).</p>
+        <div class="fp-soft p-3.5 space-y-2.5">
+          <div class="flex justify-between items-center">
+            <label class="font-bold">Aportar a Ahorro ($):</label>
+            <input type="number" step="0.01" value="${w.data.ahorro}" oninput="wizardState.data.ahorro=this.value" class="fp-input w-32 px-2.5 py-1.5 font-black tabular-nums text-right">
+          </div>
+          <div>
+            <label class="text-[10px] text-muted block mb-1">Destino del ahorro</label>
+            <select onchange="wizardState.data.ahorroDestino=this.value" class="fp-input w-full px-2.5 py-2">
+              <option value="emergencia" ${w.data.ahorroDestino === 'emergencia' ? 'selected' : ''}>Fondo de Emergencia</option>
+              ${db.metas.map(g => `<option value="meta_${g.id}" ${w.data.ahorroDestino === 'meta_' + g.id ? 'selected' : ''}>Meta: ${esc(g.nombre)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="p-3 rounded-xl bg-pos-soft text-[11px]">
+          <strong>Resumen quincena actual:</strong> Ingresos ${fmtCents(s.ingresosPeriodoCents)} • Gastos ${fmtCents(s.gastosPeriodoCents)} • Pagos pendientes: ${fmtCents(s.recurrentesPendientesCents)}.
+        </div>
+      `}
+    </div>
+
+    <div class="flex justify-between items-center gap-2 mt-5 pt-3 border-t border-fp text-xs">
+      ${step > 1 ? `<button type="button" onclick="wizardState.step--;renderWizard()" class="tap fp-btn-ghost px-4 py-2.5">Atrás</button>` : '<span></span>'}
+      ${step < 3 ? `<button type="button" onclick="wizardState.step++;renderWizard()" class="tap fp-btn-primary px-5 py-2.5">Siguiente →</button>`
+        : `<button type="button" onclick="finishRitualQuincena()" class="tap fp-btn-pos px-5 py-2.5">Completar Ritual</button>`}
     </div>
   `;
 }

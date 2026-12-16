@@ -1,13 +1,13 @@
 {
-  "name": "Finanzas Pro 4.0",
+  "name": "Finanzas Pro 5.0",
   "short_name": "Finanzas Pro",
-  "description": "Gestor financiero personal para México: presupuestos quincenales, ahorro, deudas y análisis.",
+  "description": "Contador financiero personal de bolsillo con IA multi-modelo y Google Sheets.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0B0F19",
-  "theme_color": "#0B0F19",
+  "background_color": "#090C12",
+  "theme_color": "#090C12",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }

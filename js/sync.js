@@ -1,8 +1,8 @@
-// ==================== FINANZAS PRO 4.0 — SINCRONIZACIÓN, SEGURIDAD Y REPORTES ====================
-// PEGA AQUÍ LA URL /exec DE TU GOOGLE APPS SCRIPT
+// ==================== FINANZAS PRO 5.0 — SINCRONIZACIÓN, SEGURIDAD, IA Y REPORTES ====================
+// URL /exec conectada a tu Google Apps Script
 const API_URL = "https://script.google.com/macros/s/AKfycbzUHKQxZ0L_jKZSTMDchuGf94U6Zl20eFX0o8G2qNJLqRAcnX-v38ha8N4XmrJK8qs5/exec";
 
-const CACHE_KEY = 'FP2_CACHE'; // Conserva la clave existente para no perder datos al actualizar
+const CACHE_KEY = 'FP2_CACHE'; // Conserva datos existentes v2/v3/v4/v5
 const QUEUE_KEY = 'FP2_SYNC_QUEUE';
 
 let sessionToken = localStorage.getItem('FP2_TOKEN') || '';
@@ -60,7 +60,7 @@ async function apiCall(method, paramsOrBody) {
     return {
       ok: false,
       htmlError: true,
-      error: 'Apps Script devolvió HTML en lugar de JSON. Verifica que "Quién tiene acceso" esté en "Cualquier persona" y publica una Versión nueva.'
+      error: 'Apps Script devolvió HTML en lugar de JSON. Revisa que "Quién tiene acceso" esté en "Cualquier persona" y publica una Versión nueva.'
     };
   }
 }
@@ -82,16 +82,37 @@ async function testCloudConnection() {
     if (loaded.ok) {
       setSheetLink(loaded.sheetUrl);
       updateSyncBadge('ok', 'Sheets conectado');
-      const statusTxt = ping.status || 'API activa';
-      if (out) out.innerText = `Conexión exitosa (${statusTxt}). Hoja de Google Sheets enlazada correctamente.`;
+      if (out) out.innerText = `Conexión exitosa (${ping.status || 'API activa'}). Google Sheets enlazado correctamente.`;
       toast('Conectado con Google Sheets');
     } else {
-      if (out) out.innerText = 'Error reportado por Apps Script: ' + (loaded.error || 'Respuesta inválida');
+      if (out) out.innerText = 'Error de Apps Script: ' + (loaded.error || 'Respuesta inválida');
       toast(loaded.error || 'Error conectando con Sheets', true);
     }
   } catch (err) {
-    if (out) out.innerText = 'Sin respuesta de red (CORS o sin internet): ' + err.message;
+    if (out) out.innerText = 'Sin respuesta de red: ' + err.message;
     toast('No se pudo contactar con Apps Script', true);
+  }
+}
+
+async function testAIConnection() {
+  const out = document.getElementById('connDiagResult');
+  if (out) { out.classList.remove('hidden'); out.innerText = 'Probando cascada de modelos Gemini...'; }
+  try {
+    const res = await apiCall('POST', { action: 'test_ai' });
+    if (res.locked) return showLock();
+    if (res.ok) {
+      if (out) out.innerText = `IA activa correctamente con modelo: ${res.modelUsed}. Cascada lista: ${(res.models || []).join(' → ')}`;
+      toast(`IA conectada (${res.modelUsed})`);
+    } else if (res.sinKey) {
+      if (out) out.innerText = 'Falta configurar GEMINI_API_KEY en Propiedades de secuencia de comandos de Google Apps Script.';
+      toast('Falta GEMINI_API_KEY en Apps Script', true);
+    } else {
+      if (out) out.innerText = 'Error IA: ' + (res.error || 'Publica la versión nueva de Codigo.gs v5.0 primero.');
+      toast('Error probando IA', true);
+    }
+  } catch (err) {
+    if (out) out.innerText = 'Error de red probando IA: ' + err.message;
+    toast('Error de conexión con IA', true);
   }
 }
 
@@ -152,11 +173,13 @@ async function loadCloudDB() {
   if (getSyncQueue().length > 0) {
     await flushOfflineQueue(true);
     render();
+    maybeAutoTriggerOnboarding();
     return;
   }
   if (!navigator.onLine || API_URL.includes('TU_ID_AQUI')) {
     updateSyncBadge('offline');
     render();
+    maybeAutoTriggerOnboarding();
     return;
   }
   try {
@@ -176,19 +199,19 @@ async function loadCloudDB() {
       }
       updateSyncBadge('ok', 'Sheets conectado');
       render();
+      maybeAutoTriggerOnboarding();
+      maybeRefreshBriefingSilent();
     } else {
       updateSyncBadge('offline');
-      if (res && res.error) console.warn('loadCloudDB:', res.error);
       render();
     }
-  } catch (e) {
-    console.warn('loadCloudDB catch:', e);
+  } catch {
     updateSyncBadge('offline');
     render();
   }
 }
 
-// ==================== SEGURIDAD: PIN, FACE ID Y SESIONES ====================
+// ==================== SEGURIDAD: PIN, FACE ID Y SESIÓN 30 DÍAS ====================
 function showLock() {
   sessionToken = '';
   localStorage.removeItem('FP2_TOKEN');
@@ -229,7 +252,7 @@ async function unlockWithPin() {
 
 async function setupPinFromConfig() {
   const pin = (document.getElementById('cfgPinNew')?.value || '').trim();
-  if (pin && !/^\d{6}$/.test(pin)) return toast('El PIN debe ser de exactamente 6 dígitos numéricos', true);
+  if (pin && !/^\d{6}$/.test(pin)) return toast('El PIN debe ser de 6 dígitos numéricos', true);
   const res = await apiCall('POST', { action: 'set_pin', pin });
   if (res.ok) {
     hasPin = !!res.hasPin;
@@ -237,9 +260,9 @@ async function setupPinFromConfig() {
     document.getElementById('btnQuickLock')?.classList.toggle('hidden', !hasPin);
     logChange(db, 'Seguridad', hasPin ? 'PIN de 6 dígitos actualizado' : 'PIN desactivado');
     saveDB(); render();
-    toast(hasPin ? 'PIN de 6 dígitos activado' : 'PIN desactivado');
+    toast(hasPin ? 'PIN de 6 dígitos activado (sesión de 30 días)' : 'PIN desactivado');
   } else {
-    toast(res.error || 'Conecta tu URL de Apps Script para configurar PIN', true);
+    toast(res.error || 'No se pudo configurar el PIN', true);
   }
 }
 
@@ -266,9 +289,9 @@ async function setupBiometrics() {
     localStorage.setItem('FP2_BIO_KEY', res.bioKey);
     logChange(db, 'Seguridad', 'Face ID / Biometría activada');
     saveDB(); render();
-    toast('Face ID activado en este dispositivo');
+    toast('Face ID activado');
   } catch {
-    toast('Cancelado o no disponible en este dispositivo', true);
+    toast('Cancelado o no disponible', true);
   }
 }
 
@@ -276,7 +299,7 @@ async function disableBiometrics() {
   localStorage.removeItem('FP2_BIO_CRED');
   localStorage.removeItem('FP2_BIO_KEY');
   await apiCall('POST', { action: 'disable_bio' });
-  logChange(db, 'Seguridad', 'Face ID / Biometría desactivada');
+  logChange(db, 'Seguridad', 'Face ID desactivada');
   saveDB(); render();
   toast('Face ID desactivado');
 }
@@ -315,7 +338,7 @@ async function unlockWithBiometrics() {
 
 function resetIdleTimer() {
   clearTimeout(idleTimer);
-  const mode = (db.config && db.config.autoLockMode) || '30';
+  const mode = (db.config && db.config.autoLockMode) || 'off';
   if (!hasPin || mode === 'off' || mode === 'hide') return;
   const mins = parseInt(mode, 10) || 30;
   idleTimer = setTimeout(() => lockNow(), mins * 60000);
@@ -337,18 +360,13 @@ async function fetchOrRotateShortcutKey(rotate = false) {
   }
 }
 
-// ==================== RESPALDOS MANUALES Y RESTAURACIÓN ====================
+// ==================== RESPALDOS Y EXPORTACIONES (JSON, CSV, EXCEL, PDF) ====================
 function exportBackupJSON() {
   const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json;charset=utf-8' });
-  downloadBlob(blob, `finanzas_pro_4_respaldo_${hoy()}.json`);
-  logChange(db, 'Respaldo', 'Respaldo JSON descargado manualmente');
+  downloadBlob(blob, `finanzas_pro_5_respaldo_${hoy()}.json`);
+  logChange(db, 'Respaldo', 'Respaldo JSON descargado');
   saveDB();
   toast('Respaldo JSON descargado');
-}
-
-function triggerRestoreBackup() {
-  const inp = document.getElementById('restoreJsonInput');
-  if (inp) { inp.value = ''; inp.click(); }
 }
 
 function handleRestoreBackupFile(ev) {
@@ -359,11 +377,11 @@ function handleRestoreBackupFile(ev) {
     try {
       const parsed = JSON.parse(e.target.result);
       if (!parsed || typeof parsed !== 'object' || (!Array.isArray(parsed.cuentas) && !Array.isArray(parsed.movimientos))) {
-        return toast('El archivo JSON no tiene estructura válida de Finanzas Pro', true);
+        return toast('Archivo JSON inválido para Finanzas Pro', true);
       }
       openConfirmModal(
         'Restaurar respaldo',
-        `Se restaurarán los datos del archivo "${file.name}" y se sincronizarán con Google Sheets. ¿Deseas continuar?`,
+        `Se restaurarán los datos de "${file.name}" y se sincronizarán con Google Sheets. ¿Continuar?`,
         () => {
           db = normalizeDB(parsed);
           logChange(db, 'Restauración', `Respaldo restaurado desde ${file.name}`);
@@ -374,13 +392,12 @@ function handleRestoreBackupFile(ev) {
         }
       );
     } catch {
-      toast('Error leyendo el archivo JSON de respaldo', true);
+      toast('Error leyendo el archivo JSON', true);
     }
   };
   reader.readAsText(file);
 }
 
-// ==================== REPORTES Y EXPORTACIONES (CSV, EXCEL .XLS, PDF) ====================
 function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -423,10 +440,7 @@ function buildReportData(reportType) {
       title: 'Reporte de Objetivos de Ahorro',
       headers: ['Tipo', 'Nombre', 'Acumulado', 'Objetivo', 'Avance %', 'Fecha Límite'],
       rows: [
-        ...db.metas.map(g => {
-          const gm = getGoalMetrics(g);
-          return ['Meta', g.nombre, fromCents(g.acumuladoCents), fromCents(g.objetivoCents), gm.pct + '%', g.fechaLimite || 'Sin fecha'];
-        }),
+        ...db.metas.map(g => { const gm = getGoalMetrics(g); return ['Meta', g.nombre, fromCents(g.acumuladoCents), fromCents(g.objetivoCents), gm.pct + '%', g.fechaLimite || 'Sin fecha']; }),
         ...db.apartados.map(a => ['Apartado', a.nombre, fromCents(a.saldoCents), fromCents(a.objetivoCents), a.objetivoCents ? Math.round(a.saldoCents / a.objetivoCents * 100) + '%' : '-', '-']),
         ['Fondo Emergencia', 'Fondo de Emergencia', fromCents(db.fondoEmergencia.saldoCents), fromCents(db.config.ingresoMensualCents * db.fondoEmergencia.mesesMeta), '-', '-']
       ]
@@ -443,7 +457,6 @@ function buildReportData(reportType) {
     }
     return { title: `Resumen Anual ${anio}`, headers: ['Mes', 'Ingresos', 'Gastos', 'Balance Neto'], rows };
   }
-  // Resumen mensual por defecto
   const s = getFinancialSummary(db, 'mensual');
   return {
     title: `Resumen Mensual (${mes})`,
@@ -465,67 +478,34 @@ function exportReportCSV(reportType) {
   const rep = buildReportData(reportType);
   const csvEsc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
   const lines = [rep.headers.map(csvEsc).join(','), ...rep.rows.map(r => r.map(csvEsc).join(','))];
-  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  downloadBlob(blob, `finanzas_pro_${reportType}_${hoy()}.csv`);
+  downloadBlob(new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), `finanzas_pro_${reportType}_${hoy()}.csv`);
   toast(`CSV descargado: ${rep.title}`);
 }
 
 function exportReportExcel(reportType) {
-  // Genera un archivo Excel (.xls XML SpreadsheetML) multi-hoja o de reporte individual sin dependencias externas
   const xmlEsc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const buildSheetXml = (name, headers, rows) => {
     const safeName = name.slice(0, 31).replace(/[\[\]\*\?\/\\:]/g, '');
     const hCells = headers.map(h => `<Cell ss:StyleID="hdr"><Data ss:Type="String">${xmlEsc(h)}</Data></Cell>`).join('');
-    const rXml = rows.map(r => '<Row>' + r.map(v => {
-      const isNum = typeof v === 'number' && Number.isFinite(v);
-      return `<Cell><Data ss:Type="${isNum ? 'Number' : 'String'}">${xmlEsc(v)}</Data></Cell>`;
-    }).join('') + '</Row>').join('');
+    const rXml = rows.map(r => '<Row>' + r.map(v => `<Cell><Data ss:Type="${typeof v === 'number' && Number.isFinite(v) ? 'Number' : 'String'}">${xmlEsc(v)}</Data></Cell>`).join('') + '</Row>').join('');
     return `<Worksheet ss:Name="${xmlEsc(safeName)}"><Table><Row>${hCells}</Row>${rXml}</Table></Worksheet>`;
   };
-
   let sheets = '';
   if (reportType === 'completo') {
-    ['mensual', 'anual', 'ingresos', 'gastos', 'deudas', 'ahorro'].forEach(t => {
-      const r = buildReportData(t);
-      sheets += buildSheetXml(r.title, r.headers, r.rows);
-    });
+    ['mensual', 'anual', 'ingresos', 'gastos', 'deudas', 'ahorro'].forEach(t => { const r = buildReportData(t); sheets += buildSheetXml(r.title, r.headers, r.rows); });
   } else {
-    const r = buildReportData(reportType);
-    sheets += buildSheetXml(r.title, r.headers, r.rows);
+    const r = buildReportData(reportType); sheets += buildSheetXml(r.title, r.headers, r.rows);
   }
-
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
-  <Styles><Style ss:ID="hdr"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#4F46E5" ss:Pattern="Solid"/></Style></Styles>
-  ${sheets}
-</Workbook>`;
-  const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' });
-  downloadBlob(blob, `finanzas_pro_${reportType}_${hoy()}.xls`);
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="hdr"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#4F46E5" ss:Pattern="Solid"/></Style></Styles>${sheets}</Workbook>`;
+  downloadBlob(new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' }), `finanzas_pro_${reportType}_${hoy()}.xls`);
   toast('Archivo Excel (.xls) descargado');
 }
 
 function exportReportPDF(reportType) {
   const rep = buildReportData(reportType);
   const win = window.open('', '_blank', 'width=900,height=700');
-  if (!win) {
-    window.print();
-    return;
-  }
+  if (!win) { window.print(); return; }
   const rowsHtml = rep.rows.map(r => '<tr>' + r.map(c => `<td>${esc(c)}</td>`).join('') + '</tr>').join('');
-  win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>${esc(rep.title)} — Finanzas Pro</title>
-    <style>
-      body{font-family:-apple-system,Inter,sans-serif;padding:28px;color:#0F172A;background:#fff}
-      h1{font-size:20px;margin:0 0 4px} .sub{font-size:12px;color:#64748B;margin-bottom:18px}
-      table{width:100%;border-collapse:collapse;font-size:12px}
-      th{background:#1E293B;color:#fff;text-align:left;padding:8px 10px}
-      td{border-bottom:1px solid #E2E8F0;padding:7px 10px}
-      tr:nth-child(even){background:#F8FAFC}
-    </style></head><body>
-    <h1>Finanzas Pro — ${esc(rep.title)}</h1>
-    <div class="sub">Generado el ${new Date().toLocaleString('es-MX')} • Moneda: ${getCurrencyCode()}</div>
-    <table><thead><tr>${rep.headers.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rowsHtml || '<tr><td colspan="6">Sin registros en este reporte.</td></tr>'}</tbody></table>
-    <script>window.onload=function(){window.print();}</script>
-  </body></html>`);
+  win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>${esc(rep.title)} — Finanzas Pro</title><style>body{font-family:-apple-system,Inter,sans-serif;padding:28px;color:#0F172A;background:#fff}h1{font-size:20px;margin:0 0 4px}.sub{font-size:12px;color:#64748B;margin-bottom:18px}table{width:100%;border-collapse:collapse;font-size:12px}th{background:#0F172A;color:#fff;text-align:left;padding:8px 10px}td{border-bottom:1px solid #E2E8F0;padding:7px 10px}tr:nth-child(even){background:#F8FAFC}</style></head><body><h1>Finanzas Pro — ${esc(rep.title)}</h1><div class="sub">Generado el ${new Date().toLocaleString('es-MX')} • Moneda: ${getCurrencyCode()}</div><table><thead><tr>${rep.headers.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rowsHtml || '<tr><td colspan="6">Sin registros.</td></tr>'}</tbody></table><script>window.onload=function(){window.print();}</script></body></html>`);
   win.document.close();
 }
