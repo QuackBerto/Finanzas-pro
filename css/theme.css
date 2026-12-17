@@ -235,3 +235,43 @@ body {
   body { background: #FFFFFF !important; color: #0F172A !important; }
   .fp-card, .fp-hero { box-shadow: none !important; border: 1px solid #CBD5E1 !important; break-inside: avoid; }
 }
+
+
+/* === v6.2: CARTERA VISUAL DE TARJETAS Y ACCESOS DIRECTOS === */
+.fp-bank-card {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--bg-card) 85%, #10B981 15%) 0%, var(--bg-card) 60%, var(--bg-soft) 100%);
+  border: 1px solid color-mix(in srgb, var(--green) 26%, var(--border));
+  border-radius: 1.25rem;
+  box-shadow: var(--shadow);
+}
+
+.fp-yield-card {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--bg-card) 82%, #6366F1 18%) 0%, var(--bg-card) 60%, var(--bg-soft) 100%);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: 1.25rem;
+  box-shadow: var(--shadow);
+}
+
+.fp-credit-card {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--bg-card) 84%, #F43F5E 16%) 0%, var(--bg-card) 60%, var(--bg-soft) 100%);
+  border: 1px solid color-mix(in srgb, var(--red) 30%, var(--border));
+  border-radius: 1.25rem;
+  box-shadow: var(--shadow);
+}
+
+.fp-tile {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  transition: border-color 0.15s ease, transform 0.1s var(--ease), background-color 0.15s ease;
+}
+.fp-tile:hover {
+  border-color: var(--accent);
+  background: var(--bg-soft);
+}

@@ -1,6 +1,8 @@
 // ==================== FINANZAS PRO 5.0 — CONTROLADOR PRINCIPAL ====================
 
-window.db = normalizeDB(JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'));
+let _initRaw = null;
+try { _initRaw = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); } catch { localStorage.removeItem(CACHE_KEY); }
+window.db = normalizeDB(_initRaw);
 
 const ui = {
   route: 'inicio',
@@ -45,7 +47,8 @@ const ui = {
   calYear: new Date().getFullYear(),
   calMonth: new Date().getMonth(),
   calSelectedDate: null,
-  calFilter: 'all'
+  calFilter: 'all',
+  cardFilter: 'all'
 };
 
 let wizardState = null; // { mode: 'onboarding'|'ritual', step: 1, data: {...}, plan: null, loadingPlan: false }
@@ -126,15 +129,65 @@ function copyText(txt, msg) {
   else toast('Copia manualmente el texto');
 }
 
-// ==================== NAVEGACIÓN Y RENDER ====================
+// ==================== NAVEGACIÓN DIRECTA Y RENDER (v6.2) ====================
 function navigate(route) {
   ui.route = route;
   ui.openForm = null;
-  const titles = { inicio: 'Inicio', movimientos: 'Movimientos', presupuesto: 'Presupuesto', ahorro: 'Ahorro', analisis: 'Análisis', config: 'Configuración' };
+  const titles = {
+    inicio: 'Inicio',
+    tarjetas: 'Mis Tarjetas y Cuentas',
+    movimientos: 'Movimientos',
+    calendario: 'Calendario de Pagos',
+    presupuesto: 'Presupuesto',
+    ahorro: 'Ahorro y Metas',
+    rendimiento: 'Rendimientos',
+    deudas: 'Deudas y MSI',
+    ia: 'Contador IA',
+    analisis: 'Análisis y Reportes',
+    config: 'Configuración'
+  };
   document.getElementById('pageTitle').innerText = titles[route] || 'Finanzas Pro';
   renderNav();
   render();
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function openMobileMenu() {
+  const modal = document.getElementById('mobileMenuModal');
+  const box = document.getElementById('mobileMenuContent');
+  if (!modal || !box) return;
+  box.innerHTML = renderMobileMenuHtml();
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
+function closeMobileMenu() {
+  const modal = document.getElementById('mobileMenuModal');
+  if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+}
+
+function openNewCardForm() {
+  ui.editAcctId = null;
+  ui.route = 'tarjetas';
+  ui.openForm = 'acct';
+  document.getElementById('pageTitle').innerText = 'Mis Tarjetas y Cuentas';
+  renderNav(); render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function openMovForAccount(acctId, type = 'gasto') {
+  openMovModal(type);
+  const el = document.getElementById('mAcct');
+  if (el) { el.value = String(acctId); renderMovModalSelectors(); }
+}
+
+function fillBankAcctPreset(nombre, tipo, tasa) {
+  const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  setV('acNom', nombre);
+  setV('acTip', tipo);
+  setV('acTasa', tasa);
+  onAcctTypeChanged(tipo);
+  document.getElementById('acSal')?.focus();
 }
 
 function setPeriodMode(mode) {
@@ -146,18 +199,32 @@ function setPeriodMode(mode) {
 
 function renderNav() {
   const dn = document.getElementById('deskNav');
-  if (dn) {
-    dn.innerHTML = MAIN_NAV.map(n => `
-      <button onclick="navigate('${n.id}')" class="fp-nav-btn tap w-full flex items-center gap-3 px-3 py-2.5 text-left ${ui.route === n.id ? 'active' : ''}">
-        <i class="fa-solid ${n.icon} w-5 text-center"></i><span>${n.label}</span>
-      </button>
+  if (dn && typeof NAV_GROUPS !== 'undefined') {
+    dn.innerHTML = NAV_GROUPS.map(g => `
+      <div class="space-y-1">
+        <span class="px-3 text-[10px] font-extrabold uppercase tracking-wider text-muted block">${g.titulo}</span>
+        ${g.items.map(n => {
+          const badge = typeof n.badgeFn === 'function' ? n.badgeFn() : '';
+          return `
+            <button onclick="navigate('${n.id}')" class="fp-nav-btn tap w-full flex items-center justify-between gap-2 px-3 py-2 text-left ${ui.route === n.id ? 'active' : ''}">
+              <span class="flex items-center gap-2.5 min-w-0">
+                <i class="fa-solid ${n.icon} w-4 text-center"></i>
+                <span class="truncate">${n.label}</span>
+              </span>
+              ${badge ? `<span class="px-1.5 py-0.5 rounded-md fp-soft text-[10px] font-bold tabular-nums">${badge}</span>` : ''}
+            </button>
+          `;
+        }).join('')}
+      </div>
     `).join('');
   }
   const cfgBtn = document.getElementById('deskConfigBtn');
   if (cfgBtn) cfgBtn.className = `fp-nav-btn tap w-full flex items-center gap-3 px-3 py-2 text-xs ${ui.route === 'config' ? 'active' : ''}`;
 
+  const directMob = new Set(['inicio', 'tarjetas', 'calendario', 'movimientos']);
   document.querySelectorAll('.mob-btn').forEach(b => {
-    const act = b.dataset.mob === ui.route;
+    const key = b.dataset.mob;
+    const act = key === 'menu' ? !directMob.has(ui.route) : key === ui.route;
     b.className = `mob-btn tap flex flex-col items-center py-1 ${act ? 'text-vio font-bold' : 'text-muted'}`;
   });
 }
@@ -168,9 +235,22 @@ function render() {
   recalculateAll(db);
   const root = document.getElementById('viewRoot');
   root.classList.remove('view-in'); void root.offsetWidth; root.classList.add('view-in');
-  const map = { inicio: renderInicio, movimientos: renderMovimientos, presupuesto: renderPresupuesto, ahorro: renderAhorro, analisis: renderAnalisis, config: renderConfig };
+  const map = {
+    inicio: renderInicio,
+    tarjetas: renderTarjetas,
+    movimientos: renderMovimientos,
+    calendario: renderCalendario,
+    presupuesto: renderPresupuesto,
+    ahorro: renderAhorro,
+    rendimiento: renderRendimiento,
+    deudas: renderDeudas,
+    ia: renderIA,
+    analisis: renderAnalisis,
+    config: renderConfig
+  };
   root.innerHTML = (map[ui.route] || renderInicio)();
-  if (ui.route === 'analisis' && ui.anTab === 'stats') mountAnalyticsCharts();
+  renderNav();
+  if (ui.route === 'analisis' && ui.anTab !== 'reportes') mountAnalyticsCharts();
 }
 
 // ==================== WIZARDS: ONBOARDING Y RITUAL DE QUINCENA ====================
@@ -885,12 +965,7 @@ function toggleRecurring(id) { const r = db.recurrentes.find(x => x.id === Numbe
 function deleteRecurring(id) { openConfirmModal('Eliminar recurrente', '¿Eliminar este pago programado?', () => { db.recurrentes = db.recurrentes.filter(x => x.id !== Number(id)); saveDB(); render(); }); }
 
 function openPaymentCalendar() {
-  ui.route = 'movimientos';
-  ui.movTab = 'calendario';
-  ui.openForm = null;
-  document.getElementById('pageTitle').innerText = 'Movimientos';
-  renderNav(); render();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  navigate('calendario');
 }
 
 function changeCalendarMonth(delta) {
@@ -1003,9 +1078,11 @@ function onAcctTypeChanged(val) {
 }
 
 function openEditAccount(id) {
+  ui.route = 'tarjetas';
   ui.editAcctId = Number(id);
   ui.openForm = 'acct';
-  render();
+  document.getElementById('pageTitle').innerText = 'Mis Tarjetas y Cuentas';
+  renderNav(); render();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -1049,9 +1126,8 @@ function saveAccountForm() {
 function openQuickTransferFromAcct(acctId) {
   const nonCredit = db.cuentas.filter(c => c.tipo !== 'credito');
   if (db.cuentas.length < 2) {
-    ui.presTab = 'cuentas'; ui.openForm = 'acct';
-    navigate('presupuesto');
-    return toast('Agrega al menos 2 cuentas/tarjetas para poder transferir entre ellas', true);
+    openNewCardForm();
+    return toast('Agrega al menos 2 tarjetas/cuentas para poder transferir entre ellas', true);
   }
   const clicked = acctId ? db.cuentas.find(c => c.id === Number(acctId)) : null;
   if (clicked && clicked.tipo === 'credito') {
@@ -1067,10 +1143,9 @@ function openQuickTransferFromAcct(acctId) {
     const other = db.cuentas.find(c => c.id !== ui.trFromId);
     ui.trToId = other ? other.id : ui.trFromId;
   }
-  ui.route = 'presupuesto';
-  ui.presTab = 'cuentas';
+  ui.route = 'tarjetas';
   ui.openForm = 'transfer';
-  document.getElementById('pageTitle').innerText = 'Presupuesto';
+  document.getElementById('pageTitle').innerText = 'Mis Tarjetas y Cuentas';
   renderNav(); render();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   setTimeout(() => document.getElementById('qtAmt')?.focus(), 80);
@@ -1724,7 +1799,7 @@ function confirmCleanGmailImports() {
 window.addEventListener('click', resetIdleTimer);
 window.addEventListener('keydown', (e) => {
   resetIdleTimer();
-  if (e.key === 'Escape') { closeMovModal(); closeConfirmModal(false); closeWizardModal(); }
+  if (e.key === 'Escape') { closeMovModal(); closeConfirmModal(false); closeWizardModal(); closeMobileMenu(); }
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && hasPin && db.config.autoLockMode === 'hide') lockNow();

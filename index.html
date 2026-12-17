@@ -8,14 +8,14 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Finanzas Pro">
   <meta name="theme-color" content="#090C12">
-  <title>Finanzas Pro 6.1</title>
+  <title>Finanzas Pro 6.2</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="css/theme.css?v=6.1.1">
+  <link rel="stylesheet" href="css/theme.css?v=6.2">
 </head>
 <body class="min-h-screen overflow-x-hidden">
 
@@ -71,6 +71,11 @@
   <!-- MODAL DINÁMICO PARA ONBOARDING Y RITUAL DE QUINCENA -->
   <div id="wizardModal" class="fixed inset-0 z-[78] bg-black/75 backdrop-blur-md hidden items-end sm:items-center justify-center p-0 sm:p-4 no-print">
     <div id="wizardContent" class="fp-card w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 pb-8 sm:pb-6 max-h-[92vh] overflow-y-auto sheet-in" style="background: var(--bg-sec);"></div>
+  </div>
+
+  <!-- CAJÓN DE MENÚ COMPLETO (MÓVIL — TODO A 1 TOQUE) -->
+  <div id="mobileMenuModal" onclick="if(event.target===this)closeMobileMenu()" class="fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm hidden items-end justify-center p-0 no-print">
+    <div id="mobileMenuContent" class="fp-card w-full max-w-lg rounded-t-3xl p-5 pb-8 max-h-[88vh] overflow-y-auto sheet-in" style="background: var(--bg-sec);"></div>
   </div>
 
   <!-- MODAL DE REGISTRO RÁPIDO / EDICIÓN DE MOVIMIENTO -->
@@ -174,11 +179,11 @@
         </div>
         <div>
           <h1 class="font-extrabold text-sm tracking-tight leading-tight">Finanzas Pro</h1>
-          <span class="text-[10px] text-pos font-bold uppercase tracking-wider">v6.1 • Contador IA</span>
+          <span class="text-[10px] text-pos font-bold uppercase tracking-wider">v6.2 • Contador IA</span>
         </div>
       </div>
 
-      <nav id="deskNav" class="space-y-1 flex-1 text-sm"></nav>
+      <nav id="deskNav" class="space-y-4 flex-1 text-xs overflow-y-auto no-scrollbar pr-0.5"></nav>
 
       <div class="pt-3 border-t border-fp space-y-2">
         <button onclick="openMovModal('gasto')" class="tap fp-btn-primary w-full py-2.5 text-xs flex items-center justify-center gap-2">
@@ -235,14 +240,14 @@
     <i class="fa-solid fa-plus"></i>
   </button>
 
-  <!-- NAVEGACIÓN INFERIOR MÓVIL (5 SECCIONES) -->
+  <!-- NAVEGACIÓN INFERIOR MÓVIL (ACCESO DIRECTO + MENÚ COMPLETO) -->
   <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-30 fp-bottom-nav pt-1.5 px-1 no-print">
     <div class="grid grid-cols-5 items-center text-center">
       <button onclick="navigate('inicio')" data-mob="inicio" class="mob-btn tap text-vio flex flex-col items-center py-1"><i class="fa-solid fa-house text-base"></i><span class="text-[10px] font-bold mt-0.5">Inicio</span></button>
+      <button onclick="navigate('tarjetas')" data-mob="tarjetas" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-wallet text-base"></i><span class="text-[10px] mt-0.5">Tarjetas</span></button>
+      <button onclick="navigate('calendario')" data-mob="calendario" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-regular fa-calendar-days text-base"></i><span class="text-[10px] mt-0.5">Pagos</span></button>
       <button onclick="navigate('movimientos')" data-mob="movimientos" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-right-left text-base"></i><span class="text-[10px] mt-0.5">Movs</span></button>
-      <button onclick="navigate('presupuesto')" data-mob="presupuesto" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-sliders text-base"></i><span class="text-[10px] mt-0.5">Presup.</span></button>
-      <button onclick="navigate('ahorro')" data-mob="ahorro" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-piggy-bank text-base"></i><span class="text-[10px] mt-0.5">Ahorro</span></button>
-      <button onclick="navigate('analisis')" data-mob="analisis" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-chart-pie text-base"></i><span class="text-[10px] mt-0.5">Análisis</span></button>
+      <button onclick="openMobileMenu()" data-mob="menu" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-grip text-base"></i><span class="text-[10px] mt-0.5">Menú</span></button>
     </div>
   </nav>
 
@@ -250,10 +255,33 @@
   <input type="file" id="bankImageInput" accept="image/*" onchange="handleBankImage(event)" class="sr-only">
   <input type="file" id="restoreJsonInput" accept=".json,application/json" onchange="handleRestoreBackupFile(event)" class="sr-only">
 
-  <!-- MÓDULOS -->
-  <script src="js/engine.js?v=6.1.1"></script>
-  <script src="js/sync.js?v=6.1.1"></script>
-  <script src="js/views.js?v=6.1.1"></script>
-  <script src="js/app.js?v=6.1.1"></script>
+  <!-- MÓDULOS (divididos en archivos compactos <85KB con anti-caché) -->
+  <script>
+    window._fpErrors = [];
+    window._fpErr = function(m) { window._fpErrors.push(m); };
+    window.addEventListener('error', function(e) {
+      window._fpErr((e.message || 'Error JS') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
+    });
+  </script>
+  <script src="js/engine.js?v=6.2" onerror="window._fpErr('Falta subir js/engine.js')"></script>
+  <script src="js/sync.js?v=6.2" onerror="window._fpErr('Falta subir js/sync.js')"></script>
+  <script src="js/views-core.js?v=6.2" onerror="window._fpErr('Falta subir js/views-core.js')"></script>
+  <script src="js/views-extra.js?v=6.2" onerror="window._fpErr('Falta subir js/views-extra.js')"></script>
+  <script src="js/app.js?v=6.2" onerror="window._fpErr('Falta subir js/app.js')"></script>
+  <script>
+    setTimeout(function() {
+      var r = document.getElementById('viewRoot');
+      if (!r || r.innerHTML.trim() !== '') return;
+      if (typeof normalizeDB === 'undefined') window._fpErr('js/engine.js no cargó');
+      if (typeof renderInicio === 'undefined') window._fpErr('js/views-core.js no cargó');
+      if (typeof renderPresupuesto === 'undefined') window._fpErr('js/views-extra.js no cargó');
+      if (typeof render === 'undefined') window._fpErr('js/app.js no cargó');
+      r.innerHTML = '<div class="fp-card p-5 space-y-3 text-xs border-l-4" style="border-left-color:var(--red)">'
+        + '<h3 class="font-extrabold text-sm text-neg">Aviso de carga</h3>'
+        + '<ul class="list-disc pl-4 space-y-1">' + (window._fpErrors.length ? window._fpErrors.map(function(x){ return '<li>' + x + '</li>'; }).join('') : '<li>Verifica que hayas subido todos los archivos de la carpeta js/.</li>') + '</ul>'
+        + '<button onclick="localStorage.removeItem(\'FP2_CACHE\');location.reload()" class="tap fp-btn-primary px-4 py-2">Limpiar caché local y recargar</button>'
+        + '</div>';
+    }, 1500);
+  </script>
 </body>
 </html>
