@@ -248,10 +248,33 @@
   <input type="file" id="bankImageInput" accept="image/*" onchange="handleBankImage(event)" class="sr-only">
   <input type="file" id="restoreJsonInput" accept=".json,application/json" onchange="handleRestoreBackupFile(event)" class="sr-only">
 
-  <!-- MÓDULOS -->
-  <script src="js/engine.js"></script>
-  <script src="js/sync.js"></script>
-  <script src="js/views.js"></script>
-  <script src="js/app.js"></script>
+<!-- MÓDULOS CON ANTI-CACHÉ Y DIAGNÓSTICO EN PANTALLA -->
+  <script>
+    window._fpErrors = [];
+    window._fpErr = function(m) { window._fpErrors.push(m); };
+    window.addEventListener('error', function(e) {
+      window._fpErr((e.message || 'Error JS') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
+    });
+  </script>
+  <script src="js/engine.js?v=6.1" onerror="window._fpErr('No cargó js/engine.js (404)')"></script>
+  <script src="js/sync.js?v=6.1" onerror="window._fpErr('No cargó js/sync.js (404)')"></script>
+  <script src="js/views.js?v=6.1" onerror="window._fpErr('No cargó js/views.js (404)')"></script>
+  <script src="js/app.js?v=6.1" onerror="window._fpErr('No cargó js/app.js (404)')"></script>
+  <script>
+    setTimeout(function() {
+      var r = document.getElementById('viewRoot');
+      if (!r || r.innerHTML.trim() !== '') return;
+      if (typeof normalizeDB === 'undefined') window._fpErr('js/engine.js no cargó');
+      else if (typeof getCalendarMonthSummary === 'undefined') window._fpErr('js/engine.js está en una versión anterior (falta subir engine.js v6.1 a la carpeta js/)');
+      if (typeof apiCall === 'undefined') window._fpErr('js/sync.js no cargó');
+      if (typeof MAIN_NAV === 'undefined') window._fpErr('js/views.js no cargó');
+      if (typeof render === 'undefined') window._fpErr('js/app.js no cargó o falló al leer FP2_CACHE');
+      r.innerHTML = '<div class="fp-card p-5 space-y-3 text-xs border-l-4" style="border-left-color:var(--red)">'
+        + '<h3 class="font-extrabold text-sm text-neg">Diagnóstico de arranque</h3>'
+        + '<ul class="list-disc pl-4 space-y-1">' + (window._fpErrors.length ? window._fpErrors.map(function(x){ return '<li>' + x + '</li>'; }).join('') : '<li>window.onload no terminó de renderizar.</li>') + '</ul>'
+        + '<button onclick="localStorage.removeItem(\'FP2_CACHE\');location.reload()" class="tap fp-btn-primary px-4 py-2">Limpiar caché local y recargar</button>'
+        + '</div>';
+    }, 1200);
+  </script>
 </body>
 </html>
