@@ -27,7 +27,25 @@ const ui = {
   loadingBriefing: false,
   triggersStatus: '',
   isListening: false,
-  aiMessages: []
+  aiMessages: [],
+  editAcctId: null,
+  editGoalId: null,
+  goalHistId: null,
+  trFromId: null,
+  trToId: null,
+  simInit: 5000,
+  simMonthly: 1000,
+  simRate: 12,
+  simYears: 2,
+  budgetSuggestions: null,
+  goalAIResult: null,
+  yieldAIResult: null,
+  auditRecurringResult: null,
+  debtAIResult: null,
+  calYear: new Date().getFullYear(),
+  calMonth: new Date().getMonth(),
+  calSelectedDate: null,
+  calFilter: 'all'
 };
 
 let wizardState = null; // { mode: 'onboarding'|'ritual', step: 1, data: {...}, plan: null, loadingPlan: false }
@@ -430,8 +448,11 @@ function buildCompactContext() {
     patrimonioNeto: fromCents(s.patrimonioNetoCents),
     deudasTotales: fromCents(s.pasivosTotalesCents),
     pagosPendientes: fromCents(s.recurrentesPendientesCents),
-    cuentas: db.cuentas.map(c => ({ nombre: c.nombre, tipo: c.tipo, saldo: fromCents(c.saldoCents) })),
-    metas: db.metas.map(g => ({ nombre: g.nombre, acumulado: fromCents(g.acumuladoCents), objetivo: fromCents(g.objetivoCents) })),
+    cuentas: db.cuentas.map(c => ({ nombre: c.nombre, tipo: c.tipo, saldo: fromCents(c.saldoCents), tasaAnual: Number(c.tasaAnual || 0), limiteCredito: fromCents(c.limiteCreditoCents || 0) })),
+    metas: db.metas.map(g => { const gm = getGoalMetrics(g); return { nombre: g.nombre, acumulado: fromCents(g.acumuladoCents), objetivo: fromCents(g.objetivoCents), aportePlan: fromCents(g.aportePlanCents || 0), frecuencia: g.frecuenciaPlan || 'quincenal', tasaAnual: gm.tasaEfectiva, tiempoEstimado: gm.simPlan ? gm.simPlan.resumenCorto : gm.proyeccionTexto }; }),
+    rendimientos: (() => { const ys = getSavingsAccountsSummary(db); return { capitalProductivo: fromCents(ys.capitalRendCents), tasaPromedio: ys.tasaPromedio, gananciaMensualEst: fromCents(ys.mensualTotalCents), gananciaAnualEst: fromCents(ys.anualTotalCents), dineroOcioso: fromCents(ys.dineroOciosoCents) }; })(),
+    recurrentes: db.recurrentes.filter(r => r.activo).map(r => ({ nombre: r.nombre, monto: fromCents(r.montoCents), frecuencia: r.frecuencia, categoria: r.categoria })),
+    deudas: db.deudas.filter(x => x.saldoPendienteCents > 0).map(x => ({ nombre: x.nombre, pendiente: fromCents(x.saldoPendienteCents), tasaAnual: x.tasaAnual, minimo: fromCents(x.pagoMinimoCents) })),
     presupuestos: s.presupuestoItems.map(p => ({ categoria: p.categoria, gastado: fromCents(p.gastadoCents), limite: fromCents(p.limitePeriodoCents), pct: p.pct, tipo: p.tipoGasto })),
     topCategoriasMes: an.catList.slice(0, 5).map(c => ({ categoria: c.categoria, monto: fromCents(c.montoCents) })),
     gastosHormiga: { cantidad: an.hormigaCount, total: fromCents(an.hormigaTotalCents) }
@@ -851,7 +872,10 @@ function payRecurring(id) {
   if (!r) return;
   const movId = uid();
   db.movimientos.unshift({ id: movId, fecha: hoy(), tipo: r.tipo || 'gasto', montoCents: r.montoCents, categoria: r.categoria, subcategoria: '', descripcion: r.nombre, cuentaId: r.cuentaId || db.cuentas[0].id, cuentaDestinoId: null, nota: 'recurrente' });
-  r.ultimoPagoMes = mesActualStr();
+  const mesPagado = mesActualStr();
+  r.ultimoPagoMes = mesPagado;
+  if (!Array.isArray(r.pagosMeses)) r.pagosMeses = [];
+  if (!r.pagosMeses.includes(mesPagado)) r.pagosMeses.push(mesPagado);
   r.proximaFecha = advanceDateByFrequency(r.proximaFecha || hoy(), r.frecuencia);
   lastUndoIds = [movId]; saveDB(); render();
   toast(`Pagado: ${r.nombre} (${fmtCents(r.montoCents)})`, false, true);
@@ -860,12 +884,96 @@ function payRecurring(id) {
 function toggleRecurring(id) { const r = db.recurrentes.find(x => x.id === Number(id)); if (r) { r.activo = !r.activo; saveDB(); render(); } }
 function deleteRecurring(id) { openConfirmModal('Eliminar recurrente', '¿Eliminar este pago programado?', () => { db.recurrentes = db.recurrentes.filter(x => x.id !== Number(id)); saveDB(); render(); }); }
 
-function addCalendarEvent() {
-  const titulo = document.getElementById('evTit').value.trim();
-  if (!titulo) return;
-  db.calendarioEventos.push({ id: uid(), titulo, fecha: document.getElementById('evFec').value || hoy(), montoCents: toCents(document.getElementById('evMon').value), tipo: document.getElementById('evTip').value, realizado: false });
-  ui.openForm = null; saveDB(); render(); toast('Evento agendado');
+function openPaymentCalendar() {
+  ui.route = 'movimientos';
+  ui.movTab = 'calendario';
+  ui.openForm = null;
+  document.getElementById('pageTitle').innerText = 'Movimientos';
+  renderNav(); render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
+
+function changeCalendarMonth(delta) {
+  const dt = new Date(ui.calYear, ui.calMonth + delta, 1);
+  ui.calYear = dt.getFullYear();
+  ui.calMonth = dt.getMonth();
+  ui.calSelectedDate = null;
+  render();
+}
+
+function jumpCalendarToday() {
+  const now = new Date();
+  ui.calYear = now.getFullYear();
+  ui.calMonth = now.getMonth();
+  ui.calSelectedDate = hoy();
+  render();
+}
+
+function selectCalendarDay(dateStr) {
+  ui.calSelectedDate = ui.calSelectedDate === dateStr ? null : dateStr;
+  render();
+}
+
+function fillCalPreset(nombre, monto, cat, freq) {
+  const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  setV('evTit', nombre);
+  setV('evMon', monto);
+  setV('evCat', cat);
+  setV('evFreq', freq);
+  document.getElementById('evFec')?.focus();
+}
+
+function addCalendarItemUnified() {
+  const titulo = document.getElementById('evTit').value.trim();
+  const montoCents = toCents(document.getElementById('evMon').value);
+  const fecha = document.getElementById('evFec').value || hoy();
+  const freq = document.getElementById('evFreq').value || 'mensual';
+  const categoria = document.getElementById('evCat').value || 'Suscripciones';
+  const cuentaId = Number(document.getElementById('evCta').value || db.cuentas[0].id);
+  if (!titulo || montoCents <= 0) return toast('Escribe nombre e importe mayor a $0', true);
+
+  if (freq === 'unico') {
+    db.calendarioEventos.push({
+      id: uid(), titulo, fecha, montoCents,
+      tipo: categoria === 'Suscripciones' ? 'suscripcion' : 'servicio',
+      categoria, cuentaId, realizado: false
+    });
+    logChange(db, 'Calendario', `Pago único agendado: ${titulo} (${fecha})`);
+  } else {
+    const diaPago = parseInt(fecha.slice(8, 10), 10) || 15;
+    db.recurrentes.push({
+      id: uid(), nombre: titulo, tipo: 'gasto', montoCents,
+      frecuencia: freq, categoria, diaPago, proximaFecha: fecha,
+      cuentaId, ultimoPagoMes: '', pagosMeses: [], activo: true
+    });
+    logChange(db, 'Calendario', `Pago ${freq} agendado: ${titulo} (día ${diaPago})`);
+  }
+
+  ui.openForm = null;
+  saveDB(); render();
+  toast(`${titulo} agregado al calendario (${freq === 'unico' ? fecha : 'cada ' + freq})`);
+}
+
+function toggleManualCalEventPaid(id) {
+  const ev = db.calendarioEventos.find(x => x.id === Number(id));
+  if (!ev) return;
+  ev.realizado = !ev.realizado;
+  if (ev.realizado && ev.montoCents > 0) {
+    const movId = uid();
+    db.movimientos.unshift({
+      id: movId, fecha: hoy(), tipo: 'gasto', montoCents: ev.montoCents,
+      categoria: ev.categoria || 'Servicios', subcategoria: '',
+      descripcion: ev.titulo, cuentaId: ev.cuentaId || db.config.cuentaPrincipalId || db.cuentas[0].id,
+      cuentaDestinoId: null, nota: 'calendario'
+    });
+    lastUndoIds = [movId];
+    saveDB(); render();
+    return toast(`Pagado: ${ev.titulo} (${fmtCents(ev.montoCents)})`, false, true);
+  }
+  saveDB(); render();
+  toast(ev.realizado ? 'Marcado como pagado' : 'Marcado como pendiente');
+}
+
 function deleteCalendarEvent(id) { db.calendarioEventos = db.calendarioEventos.filter(x => x.id !== Number(id)); saveDB(); render(); }
 
 function saveBudgetPlanConfig() {
@@ -888,11 +996,187 @@ function addOrUpdateBudget() {
 }
 function deleteBudget(id) { db.presupuestos = db.presupuestos.filter(p => p.id !== Number(id)); saveDB(); render(); }
 
-function addAccountForm() {
-  const nombre = document.getElementById('acNom').value.trim(), tipo = document.getElementById('acTip').value, saldoInicialCents = toCents(document.getElementById('acSal').value);
+function onAcctTypeChanged(val) {
+  const isTC = val === 'credito';
+  document.getElementById('acCredExtra')?.classList.toggle('hidden', !isTC);
+  document.getElementById('acYieldFields')?.classList.toggle('hidden', isTC);
+}
+
+function openEditAccount(id) {
+  ui.editAcctId = Number(id);
+  ui.openForm = 'acct';
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function saveAccountForm() {
+  const editId = document.getElementById('acEditId')?.value;
+  const nombre = document.getElementById('acNom').value.trim();
+  const tipo = document.getElementById('acTip').value;
+  const saldoInicialCents = toCents(document.getElementById('acSal').value);
+  const tasaAnual = tipo === 'credito' ? 0 : Math.max(0, Math.min(100, Number(document.getElementById('acTasa')?.value || 0)));
+  const capitalizacion = document.getElementById('acCap')?.value || 'diaria';
+  const topeRendimientoCents = tipo === 'credito' ? 0 : toCents(document.getElementById('acTope')?.value || 0);
+  const aporteMensualPlanCents = tipo === 'credito' ? 0 : toCents(document.getElementById('acAporte')?.value || 0);
+  const limiteCreditoCents = tipo === 'credito' ? toCents(document.getElementById('acLim')?.value || 0) : 0;
+  const diaCorte = Math.min(31, Math.max(1, Number(document.getElementById('acCorte')?.value || 15)));
+  const diaPago = Math.min(31, Math.max(1, Number(document.getElementById('acPago')?.value || 5)));
   if (!nombre) return;
-  db.cuentas.push({ id: uid(), nombre, tipo, saldoInicialCents, saldoCents: saldoInicialCents, limiteCreditoCents: tipo === 'credito' ? toCents(document.getElementById('acLim')?.value) : 0, diaCorte: 15, diaPago: 5 });
+
+  if (editId) {
+    const idx = db.cuentas.findIndex(c => c.id === Number(editId));
+    if (idx !== -1) {
+      db.cuentas[idx] = {
+        ...db.cuentas[idx],
+        nombre, tipo, saldoInicialCents, tasaAnual, capitalizacion,
+        topeRendimientoCents, aporteMensualPlanCents, limiteCreditoCents, diaCorte, diaPago
+      };
+      logChange(db, 'Cuenta editada', `${nombre} (tasa: ${tasaAnual}%)`);
+      ui.editAcctId = null; ui.openForm = null; saveDB(); render();
+      return toast(`Cuenta "${nombre}" actualizada`);
+    }
+  }
+
+  db.cuentas.push({
+    id: uid(), nombre, tipo, saldoInicialCents, saldoCents: saldoInicialCents,
+    tasaAnual, capitalizacion, topeRendimientoCents, aporteMensualPlanCents,
+    limiteCreditoCents, diaCorte, diaPago
+  });
+  logChange(db, 'Cuenta nueva', `${nombre} (${fmtCents(saldoInicialCents)})`);
   ui.openForm = null; saveDB(); render(); toast('Cuenta creada');
+}
+
+function openQuickTransferFromAcct(acctId) {
+  const nonCredit = db.cuentas.filter(c => c.tipo !== 'credito');
+  if (db.cuentas.length < 2) {
+    ui.presTab = 'cuentas'; ui.openForm = 'acct';
+    navigate('presupuesto');
+    return toast('Agrega al menos 2 cuentas/tarjetas para poder transferir entre ellas', true);
+  }
+  const clicked = acctId ? db.cuentas.find(c => c.id === Number(acctId)) : null;
+  if (clicked && clicked.tipo === 'credito') {
+    // Si tocó "Pagar TC", la TC es el destino y la cuenta principal es el origen
+    ui.trFromId = Number((nonCredit[0] && nonCredit[0].id) || db.cuentas[0].id);
+    ui.trToId = clicked.id;
+  } else if (clicked) {
+    ui.trFromId = clicked.id;
+    const other = db.cuentas.find(c => c.id !== clicked.id);
+    ui.trToId = other ? other.id : clicked.id;
+  } else {
+    ui.trFromId = Number(db.config.cuentaPrincipalId || (nonCredit[0] && nonCredit[0].id) || db.cuentas[0].id);
+    const other = db.cuentas.find(c => c.id !== ui.trFromId);
+    ui.trToId = other ? other.id : ui.trFromId;
+  }
+  ui.route = 'presupuesto';
+  ui.presTab = 'cuentas';
+  ui.openForm = 'transfer';
+  document.getElementById('pageTitle').innerText = 'Presupuesto';
+  renderNav(); render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  setTimeout(() => document.getElementById('qtAmt')?.focus(), 80);
+}
+
+function updateTransferPreview() {
+  const fromId = Number(document.getElementById('qtFrom')?.value);
+  const toId = Number(document.getElementById('qtTo')?.value);
+  const amtCents = toCents(document.getElementById('qtAmt')?.value);
+  const box = document.getElementById('qtPreview');
+  if (!box) return;
+  const src = db.cuentas.find(c => c.id === fromId);
+  const dst = db.cuentas.find(c => c.id === toId);
+  if (!src || !dst || src.id === dst.id) {
+    box.innerHTML = '<span class="text-neg font-bold">Selecciona dos cuentas o tarjetas diferentes.</span>';
+    return;
+  }
+  if (amtCents <= 0) {
+    box.innerHTML = `<strong>${esc(src.nombre)}</strong> (${fmtCents(src.saldoCents)}) → <strong>${esc(dst.nombre)}</strong> (${fmtCents(dst.saldoCents)}).`;
+    return;
+  }
+  const newSrc = src.saldoCents - amtCents;
+  const isTC = dst.tipo === 'credito';
+  const newDst = isTC ? Math.max(0, dst.saldoCents - amtCents) : dst.saldoCents + amtCents;
+  box.innerHTML = `
+    <div class="flex flex-wrap justify-between gap-2 tabular-nums">
+      <span><strong>${esc(src.nombre)}:</strong> ${fmtCents(src.saldoCents)} → <strong class="${newSrc < 0 ? 'text-neg' : 'text-vio'}">${fmtCents(newSrc)}</strong></span>
+      <span><strong>${esc(dst.nombre)}${isTC ? ' (Deuda)' : ''}:</strong> ${fmtCents(dst.saldoCents)} → <strong class="text-pos">${fmtCents(newDst)}</strong></span>
+    </div>
+  `;
+}
+
+function executeCardTransfer() {
+  const fromId = Number(document.getElementById('qtFrom')?.value);
+  const toId = Number(document.getElementById('qtTo')?.value);
+  const montoCents = toCents(document.getElementById('qtAmt')?.value);
+  const customDesc = (document.getElementById('qtDesc')?.value || '').trim();
+  const src = db.cuentas.find(c => c.id === fromId);
+  const dst = db.cuentas.find(c => c.id === toId);
+  if (!src || !dst || src.id === dst.id) return toast('Elige dos tarjetas/cuentas distintas', true);
+  if (montoCents <= 0) return toast('Ingresa un monto mayor a $0', true);
+
+  const isTC = dst.tipo === 'credito';
+  const tipo = isTC ? 'pago_tarjeta' : 'transferencia';
+  const descripcion = customDesc || (isTC ? `Pago TC: ${dst.nombre}` : `Traspaso ${src.nombre} → ${dst.nombre}`);
+  const id = uid();
+  db.movimientos.unshift({
+    id, fecha: hoy(), tipo, montoCents,
+    categoria: isTC ? 'Pago Tarjeta' : 'Transferencia',
+    subcategoria: '', descripcion,
+    cuentaId: src.id, cuentaDestinoId: dst.id, nota: 'traspaso-directo'
+  });
+  logChange(db, isTC ? 'Pago TC' : 'Transferencia', `${src.nombre} → ${dst.nombre} (${fmtCents(montoCents)})`);
+  lastUndoIds = [id];
+  ui.openForm = null;
+  saveDB(); render();
+  toast(`${isTC ? 'Pago a tarjeta' : 'Transferencia'} aplicado: ${fmtCents(montoCents)} (${src.nombre} → ${dst.nombre})`, false, true);
+}
+
+function fillYieldPreset(nombre, tasa, cap, tope) {
+  const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  setV('yaNom', nombre);
+  setV('yaTasa', tasa);
+  setV('yaCap', cap);
+  setV('yaTope', tope);
+  document.getElementById('yaSal')?.focus();
+}
+
+function addYieldAccountQuick() {
+  const nombre = document.getElementById('yaNom').value.trim();
+  const saldoInicialCents = toCents(document.getElementById('yaSal').value);
+  const tasaAnual = Math.max(0, Math.min(100, Number(document.getElementById('yaTasa').value || 0)));
+  const capitalizacion = document.getElementById('yaCap').value || 'diaria';
+  const topeRendimientoCents = toCents(document.getElementById('yaTope').value || 0);
+  const aporteMensualPlanCents = toCents(document.getElementById('yaApo').value || 0);
+  if (!nombre) return;
+  db.cuentas.push({
+    id: uid(), nombre, tipo: 'ahorro', saldoInicialCents, saldoCents: saldoInicialCents,
+    tasaAnual, capitalizacion, topeRendimientoCents, aporteMensualPlanCents,
+    limiteCreditoCents: 0, diaCorte: 15, diaPago: 5
+  });
+  logChange(db, 'Cuenta Ahorro', `${nombre} al ${tasaAnual}% anual`);
+  ui.openForm = null; saveDB(); render();
+  toast(`Cuenta "${nombre}" (${tasaAnual}%) agregada`);
+}
+
+function registerAccountYield(acctId) {
+  const c = db.cuentas.find(x => x.id === Number(acctId));
+  if (!c) return;
+  const ym = getAccountYieldMetrics(c);
+  const defaultVal = fromCents(ym.mensualCents || ym.diarioCents || toCents(50)).toFixed(2);
+  const raw = prompt(`¿Cuánto interés real generó "${c.nombre}"?\n(Estimación mensual actual: $${defaultVal})`, defaultVal);
+  if (raw === null) return;
+  const montoCents = toCents(raw);
+  if (montoCents <= 0) return toast('Importe inválido', true);
+  const id = uid();
+  db.movimientos.unshift({
+    id, fecha: hoy(), tipo: 'ingreso', montoCents,
+    categoria: 'Rendimientos', subcategoria: 'Intereses Cajita/SOFIPO',
+    descripcion: `Intereses ${c.nombre} (${c.tasaAnual}%)`,
+    cuentaId: c.id, cuentaDestinoId: null, nota: 'rendimiento'
+  });
+  lastUndoIds = [id];
+  logChange(db, 'Rendimiento', `+${fmtCents(montoCents)} en ${c.nombre}`);
+  saveDB(); render();
+  toast(`+${fmtCents(montoCents)} en rendimientos registrados en ${c.nombre}`, false, true);
 }
 
 function adjustAccountBalance(id) {
@@ -939,11 +1223,42 @@ function payDebtAbono(id) {
 
 function confirmDeleteDebt(id) { const d = db.deudas.find(x => x.id === Number(id)); openConfirmModal('Eliminar deuda', `¿Eliminar "${d?.nombre}"?`, () => { db.deudas = db.deudas.filter(x => x.id !== Number(id)); saveDB(); render(); }); }
 
-function addGoalForm() {
-  const nombre = document.getElementById('gNom').value.trim(), objetivoCents = toCents(document.getElementById('gObj').value);
+function openEditGoal(id) {
+  ui.editGoalId = Number(id);
+  ui.openForm = 'goal';
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function saveGoalForm() {
+  const editId = document.getElementById('gEditId')?.value;
+  const nombre = document.getElementById('gNom').value.trim();
+  const objetivoCents = toCents(document.getElementById('gObj').value);
+  const aportePlanCents = toCents(document.getElementById('gApo')?.value || 0);
+  const frecuenciaPlan = document.getElementById('gFreq')?.value || 'quincenal';
+  const tasaAnual = Math.max(0, Math.min(100, Number(document.getElementById('gTasa')?.value || 0)));
+  const ctaVal = document.getElementById('gCta')?.value;
+  const cuentaId = ctaVal ? Number(ctaVal) : null;
+  const tipoObjetivo = document.getElementById('gTip').value;
+  const descripcion = document.getElementById('gDesc').value.trim();
+  const fechaLimite = document.getElementById('gLim').value || '';
   if (!nombre || objetivoCents <= 0) return;
-  db.metas.push({ id: uid(), nombre, descripcion: document.getElementById('gDesc').value.trim(), tipoObjetivo: document.getElementById('gTip').value, objetivoCents, saldoInicialCents: 0, acumuladoCents: 0, fechaCreacion: hoy(), fechaLimite: document.getElementById('gLim').value || '', aportaciones: [] });
-  ui.openForm = null; saveDB(); render(); toast('Meta creada');
+
+  if (editId) {
+    const idx = db.metas.findIndex(g => g.id === Number(editId));
+    if (idx !== -1) {
+      db.metas[idx] = { ...db.metas[idx], nombre, descripcion, tipoObjetivo, objetivoCents, aportePlanCents, frecuenciaPlan, tasaAnual, cuentaId, fechaLimite };
+      ui.editGoalId = null; ui.openForm = null; saveDB(); render();
+      return toast(`Meta "${nombre}" actualizada`);
+    }
+  }
+
+  db.metas.push({
+    id: uid(), nombre, descripcion, tipoObjetivo, objetivoCents,
+    aportePlanCents, frecuenciaPlan, tasaAnual, cuentaId,
+    saldoInicialCents: 0, acumuladoCents: 0, fechaCreacion: hoy(), fechaLimite, aportaciones: []
+  });
+  ui.openForm = null; saveDB(); render(); toast('Meta creada con estimación de tiempo');
 }
 
 function addGoalContribution(id, sign) {
@@ -1181,9 +1496,117 @@ function confirmImportedBatch() {
 }
 
 
+
+// ==================== HERRAMIENTAS IA ESPECIALIZADAS POR MENÚ (v6.0) ====================
+async function runSuggestBudgetsAI() {
+  ui.budgetSuggestions = buildLocalBudgetSuggestions(db);
+  render();
+  toast('Calculando presupuestos sugeridos...');
+  if (!API_URL.includes('TU_ID_AQUI') && navigator.onLine) {
+    try {
+      const res = await apiCall('POST', { action: 'ai_suggest_budgets', contexto: buildCompactContext() });
+      if (res.ok && res.result && Array.isArray(res.result.sugerencias)) {
+        ui.budgetSuggestions = {
+          resumen: res.result.resumen || ui.budgetSuggestions.resumen,
+          modelUsed: res.modelUsed || 'Gemini',
+          sugerencias: res.result.sugerencias.map(x => ({
+            categoria: mapLegacyCategory(x.categoria),
+            limiteMensualCents: toCents(x.limiteMensual),
+            tipoGasto: x.tipoGasto === 'fijo' ? 'fijo' : 'variable'
+          })).filter(x => x.limiteMensualCents > 0)
+        };
+        render();
+        toast(`Presupuestos sugeridos (${res.modelUsed || 'IA'})`);
+      }
+    } catch {}
+  }
+}
+
+function applyBudgetSuggestions() {
+  if (!ui.budgetSuggestions || !Array.isArray(ui.budgetSuggestions.sugerencias)) return;
+  ui.budgetSuggestions.sugerencias.forEach(s => {
+    const ex = db.presupuestos.find(p => p.categoria === s.categoria);
+    if (ex) { ex.limiteCents = s.limiteMensualCents; ex.tipoGasto = s.tipoGasto; }
+    else db.presupuestos.push({ id: uid(), categoria: s.categoria, limiteCents: s.limiteMensualCents, tipoGasto: s.tipoGasto });
+  });
+  ui.budgetSuggestions = null;
+  logChange(db, 'Presupuesto IA', 'Límites sugeridos aplicados');
+  saveDB(); render();
+  toast('Límites de presupuesto aplicados');
+}
+
+async function runOptimizeGoalsAI() {
+  ui.goalAIResult = buildLocalGoalOptimizer(db);
+  render();
+  toast('Optimizando tus metas de ahorro...');
+  if (!API_URL.includes('TU_ID_AQUI') && navigator.onLine) {
+    try {
+      const res = await apiCall('POST', { action: 'ai_optimize_goals', contexto: buildCompactContext() });
+      if (res.ok && res.result) {
+        ui.goalAIResult = { ...res.result, modelUsed: res.modelUsed || 'Gemini' };
+        render();
+        toast(`Plan de metas optimizado (${res.modelUsed || 'IA'})`);
+      }
+    } catch {}
+  }
+}
+
+async function runYieldStrategyAI() {
+  ui.yieldAIResult = buildLocalYieldAdvisor(db);
+  render();
+  toast('Analizando tus cuentas de ahorro y tasas...');
+  if (!API_URL.includes('TU_ID_AQUI') && navigator.onLine) {
+    try {
+      const res = await apiCall('POST', { action: 'ai_yield_strategy', contexto: buildCompactContext() });
+      if (res.ok && res.result) {
+        ui.yieldAIResult = { ...res.result, modelUsed: res.modelUsed || 'Gemini' };
+        render();
+        toast(`Estrategia de rendimiento lista (${res.modelUsed || 'IA'})`);
+      }
+    } catch {}
+  }
+}
+
+async function runAuditRecurringAI() {
+  const an = getAnalytics(db);
+  ui.auditRecurringResult = {
+    resumen: `Tus pagos recurrentes activos suman ${fmtCents(an.recMensualCents)}/mes (${fmtCents(an.recAnualCents)} al año).`,
+    acciones: db.recurrentes.filter(r => r.activo).sort((a, b) => b.montoCents - a.montoCents).slice(0, 3).map(r => `Revisa "${r.nombre}" (${fmtCents(r.montoCents)}/${r.frecuencia}) — representa ${fmtCents(r.frecuencia === 'mensual' ? r.montoCents * 12 : r.montoCents)}/año.`)
+  };
+  render();
+  if (!API_URL.includes('TU_ID_AQUI') && navigator.onLine) {
+    try {
+      const res = await apiCall('POST', { action: 'ai_audit_recurring', contexto: buildCompactContext() });
+      if (res.ok && res.result) {
+        ui.auditRecurringResult = { ...res.result, modelUsed: res.modelUsed || 'Gemini' };
+        render();
+        toast(`Auditoría lista (${res.modelUsed || 'IA'})`);
+      }
+    } catch {}
+  }
+}
+
+async function runDebtStrategyAI() {
+  const av = simulateDebtPlan(db.deudas, toCents(ui.debtExtraMonthly || 0), 'avalancha');
+  const bn = simulateDebtPlan(db.deudas, toCents(ui.debtExtraMonthly || 0), 'bola_nieve');
+  const ahorroInt = Math.max(0, bn.totalInteresCents - av.totalInteresCents);
+  ui.debtAIResult = `Con Avalancha liquidas en ${av.meses} meses (interés aprox. ${fmtCents(av.totalInteresCents)}) y ahorras ${fmtCents(ahorroInt)} en intereses frente a Bola de Nieve (${bn.meses} meses). Prioridad #1: ${av.orden[0] ? av.orden[0].nombre : 'tu deuda de mayor tasa'}.`;
+  render();
+  if (!API_URL.includes('TU_ID_AQUI') && navigator.onLine) {
+    try {
+      const res = await apiCall('POST', { action: 'ai_chat', prompt: 'Dame un plan concreto de 4 líneas para liquidar mis deudas más rápido comparando Avalancha vs Bola de Nieve con mis datos reales.', contexto: buildCompactContext() });
+      if (res.ok && res.respuesta) {
+        ui.debtAIResult = res.respuesta + (res.modelUsed ? `\n(${res.modelUsed})` : '');
+        render();
+      }
+    } catch {}
+  }
+}
+
 // ==================== GESTIÓN DE BANDEJA GMAIL Y CONFIG DE AUTOMATIZACIONES ====================
 function saveAutoConfig() {
   db.config.emailReporte = (document.getElementById('autoEmail')?.value || '').trim();
+  db.config.titularNombre = (document.getElementById('autoTitular')?.value || '').trim();
   db.config.reporteFrecuencia = document.getElementById('autoFreq')?.value || 'ambos';
   db.config.gmailAutoConfirm = document.getElementById('autoGmailMode')?.value === 'auto';
   db.config.gmailBancosExtra = (document.getElementById('autoExtra')?.value || '').trim();
@@ -1193,60 +1616,71 @@ function saveAutoConfig() {
   toast('Preferencias de automatización guardadas');
 }
 
+function updateGmailPendingField(id, field, value) {
+  const item = (db.pendientesGmail || []).find(x => x.id === Number(id));
+  if (!item) return;
+  item[field] = value;
+  render();
+}
+
+function buildMovFromGmailItem(item) {
+  const selTipo = document.getElementById(`gmTipo-${item.id}`);
+  const selAcct = document.getElementById(`gmAcct-${item.id}`);
+  const selDest = document.getElementById(`gmDest-${item.id}`);
+  const tipo = selTipo ? selTipo.value : (['gasto', 'ingreso', 'transferencia', 'pago_tarjeta'].includes(item.tipo) ? item.tipo : 'gasto');
+  const cuentaId = Number(selAcct ? selAcct.value : (item.cuentaSugeridaId || db.config.cuentaPrincipalId || db.cuentas[0].id));
+  const isTr = tipo === 'transferencia' || tipo === 'pago_tarjeta';
+  let cuentaDestinoId = null;
+  if (isTr) {
+    const fallbackDest = (db.cuentas.find(c => c.id !== cuentaId) || db.cuentas[0]).id;
+    cuentaDestinoId = Number(selDest ? selDest.value : (item.cuentaDestinoId || fallbackDest));
+    if (cuentaDestinoId === cuentaId) return null; // Evita transferencia a la misma cuenta
+  }
+  const categoria = tipo === 'transferencia' ? 'Transferencia' : tipo === 'pago_tarjeta' ? 'Pago Tarjeta' : (mapLegacyCategory(item.categoria) || suggestCategoryForText(item.descripcion || '') || 'Otros');
+  return {
+    id: uid(),
+    fecha: item.fecha || hoy(),
+    tipo,
+    montoCents: Number(item.montoCents || 0),
+    categoria,
+    subcategoria: '',
+    descripcion: item.descripcion || 'Movimiento bancario',
+    cuentaId,
+    cuentaDestinoId,
+    nota: item.banco ? 'gmail-' + item.banco.toLowerCase() : 'gmail'
+  };
+}
+
 function confirmGmailPending(id) {
   const idx = (db.pendientesGmail || []).findIndex(x => x.id === Number(id));
   if (idx === -1) return;
   const item = db.pendientesGmail[idx];
-  const selAcct = document.getElementById(`gmAcct-${item.id}`);
-  const cuentaId = Number(selAcct ? selAcct.value : (item.cuentaSugeridaId || db.config.cuentaPrincipalId || db.cuentas[0].id));
-  const movId = uid();
-  db.movimientos.unshift({
-    id: movId,
-    fecha: item.fecha || hoy(),
-    tipo: item.tipo === 'ingreso' ? 'ingreso' : 'gasto',
-    montoCents: Number(item.montoCents || 0),
-    categoria: mapLegacyCategory(item.categoria) || suggestCategoryForText(item.descripcion || '') || 'Otros',
-    subcategoria: '',
-    descripcion: item.descripcion || 'Movimiento bancario',
-    cuentaId,
-    cuentaDestinoId: null,
-    nota: item.banco ? 'gmail-' + item.banco.toLowerCase() : 'gmail'
-  });
+  const mov = buildMovFromGmailItem(item);
+  if (!mov) return toast('En transferencias o pagos de TC elige dos cuentas distintas', true);
+  db.movimientos.unshift(mov);
   db.pendientesGmail.splice(idx, 1);
-  lastUndoIds = [movId];
+  lastUndoIds = [mov.id];
   saveDB();
   render();
-  toast(`Confirmado: ${item.descripcion} (${fmtCents(item.montoCents)})`, false, true);
-  if (item.tipo !== 'ingreso') checkBudgetThresholdToast(item.categoria);
+  toast(`Confirmado: ${mov.descripcion} (${fmtCents(mov.montoCents)})`, false, true);
+  if (mov.tipo === 'gasto') checkBudgetThresholdToast(mov.categoria);
 }
 
 function confirmAllGmailPending() {
   const list = [...(db.pendientesGmail || [])];
   if (!list.length) return;
   const createdIds = [];
+  const skipped = [];
   list.forEach(item => {
-    const selAcct = document.getElementById(`gmAcct-${item.id}`);
-    const cuentaId = Number(selAcct ? selAcct.value : (item.cuentaSugeridaId || db.config.cuentaPrincipalId || db.cuentas[0].id));
-    const movId = uid();
-    db.movimientos.unshift({
-      id: movId,
-      fecha: item.fecha || hoy(),
-      tipo: item.tipo === 'ingreso' ? 'ingreso' : 'gasto',
-      montoCents: Number(item.montoCents || 0),
-      categoria: mapLegacyCategory(item.categoria) || suggestCategoryForText(item.descripcion || '') || 'Otros',
-      subcategoria: '',
-      descripcion: item.descripcion || 'Movimiento bancario',
-      cuentaId,
-      cuentaDestinoId: null,
-      nota: item.banco ? 'gmail-' + item.banco.toLowerCase() : 'gmail'
-    });
-    createdIds.push(movId);
+    const mov = buildMovFromGmailItem(item);
+    if (mov) { db.movimientos.unshift(mov); createdIds.push(mov.id); }
+    else skipped.push(item);
   });
-  db.pendientesGmail = [];
-  lastUndoIds = createdIds;
+  db.pendientesGmail = skipped;
+  if (createdIds.length) lastUndoIds = createdIds;
   saveDB();
   render();
-  toast(`${createdIds.length} movimiento(s) de Gmail confirmado(s)`, false, true);
+  toast(skipped.length ? `${createdIds.length} confirmados; revisa ${skipped.length} transferencia(s) con cuentas repetidas` : `${createdIds.length} movimiento(s) confirmado(s)`, skipped.length > 0, createdIds.length > 0);
 }
 
 function discardGmailPending(id) {
@@ -1254,6 +1688,36 @@ function discardGmailPending(id) {
   saveDB();
   render();
   toast('Notificación descartada');
+}
+
+function discardAllGmailPending() {
+  if (!db.pendientesGmail || !db.pendientesGmail.length) return;
+  openConfirmModal('Descartar bandeja de Gmail', `¿Descartar las ${db.pendientesGmail.length} notificaciones pendientes sin afectar tu saldo?`, () => {
+    db.pendientesGmail = [];
+    saveDB();
+    render();
+    toast('Bandeja de Gmail vaciada');
+  });
+}
+
+function confirmCleanGmailImports() {
+  const gmailMovs = db.movimientos.filter(m => String(m.nota || '').toLowerCase().startsWith('gmail'));
+  const pendCount = (db.pendientesGmail || []).length;
+  openConfirmModal(
+    'Limpiar movimientos importados de Gmail',
+    `Se borrarán ${gmailMovs.length} movimiento(s) etiquetados como Gmail y ${pendCount} pendiente(s), se recalcularán tus saldos y el lector solo leerá correos nuevos a partir de AHORA. ¿Continuar?`,
+    async () => {
+      db.movimientos = db.movimientos.filter(m => !String(m.nota || '').toLowerCase().startsWith('gmail'));
+      db.pendientesGmail = [];
+      db.config.gmailDesdeTs = Date.now();
+      logChange(db, 'Limpieza Gmail', `Eliminados ${gmailMovs.length} movimientos de Gmail y corte fijado a hoy`);
+      saveDB(true);
+      await flushOfflineQueue(false);
+      try { await apiCall('POST', { action: 'reset_gmail_cutoff', sinceTs: db.config.gmailDesdeTs }); } catch {}
+      render();
+      toast(`Listo: ${gmailMovs.length} mov(s) de Gmail borrados y saldos recalculados`);
+    }
+  );
 }
 
 // ==================== EVENTOS GLOBALES Y ARRANQUE ====================

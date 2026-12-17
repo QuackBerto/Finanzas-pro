@@ -512,12 +512,11 @@ function exportReportPDF(reportType) {
 
 
 // ==================== AUTOMATIZACIONES: LECTOR GMAIL Y REPORTES POR CORREO ====================
-async function scanGmailNow(dias = 3) {
+async function scanGmailNow(dias = 2) {
   const out = document.getElementById('autoDiagResult');
-  if (out) { out.classList.remove('hidden'); out.innerText = 'Revisando notificaciones bancarias en Gmail...'; }
-  toast('Revisando correos bancarios en Gmail...');
+  if (out) { out.classList.remove('hidden'); out.innerText = 'Revisando solo correos nuevos posteriores a tu fecha de corte...'; }
+  toast('Revisando correos bancarios nuevos...');
   try {
-    // Asegura guardar primero si hay cambios pendientes para no pisar datos
     if (getSyncQueue().length > 0) await flushOfflineQueue(false);
     const res = await apiCall('POST', { action: 'scan_gmail', dias: dias });
     if (res.locked) return showLock();
@@ -527,13 +526,13 @@ async function scanGmailNow(dias = 3) {
         localStorage.setItem(CACHE_KEY, JSON.stringify(db));
       }
       const msg = res.encontrados > 0
-        ? `Gmail revisado (${res.modelUsed || 'IA'}): ${res.encontrados} movimiento(s) detectado(s)${res.modoAuto ? ' y registrado(s)' : ' en tu bandeja Por confirmar'}.`
-        : `Gmail revisado: sin cargos bancarios nuevos en los últimos ${dias} días.`;
+        ? `Gmail revisado (${res.modelUsed || 'IA'}): ${res.encontrados} movimiento(s) nuevo(s)${res.modoAuto ? ' procesado(s)' : ' en tu bandeja Por confirmar'}.`
+        : `Gmail revisado: sin movimientos bancarios nuevos posteriores a tu corte (${res.desdeTexto || 'hoy'}).`;
       if (out) { out.classList.remove('hidden'); out.innerText = msg; }
       render();
-      toast(res.encontrados > 0 ? `${res.encontrados} movimiento(s) nuevo(s) de Gmail` : 'Sin cargos nuevos en Gmail');
+      toast(res.encontrados > 0 ? `${res.encontrados} movimiento(s) nuevo(s) de Gmail` : 'Sin movimientos nuevos en Gmail');
     } else {
-      const errMsg = res.error || 'Publica Codigo.gs v5.1 y ejecuta autorizarYActivarTodo() en Apps Script.';
+      const errMsg = res.error || 'Publica Codigo.gs v5.2 y ejecuta autorizarYActivarTodo() en Apps Script.';
       if (out) { out.classList.remove('hidden'); out.innerText = 'Error Gmail: ' + errMsg; }
       toast('Error revisando Gmail', true);
     }
@@ -541,6 +540,16 @@ async function scanGmailNow(dias = 3) {
     if (out) { out.classList.remove('hidden'); out.innerText = 'Error de red: ' + err.message; }
     toast('Error conectando con Apps Script', true);
   }
+}
+
+async function resetGmailCutoffNow() {
+  db.config.gmailDesdeTs = Date.now();
+  logChange(db, 'Gmail', 'Fecha de corte fijada a este momento (ignora correos anteriores)');
+  saveDB(true);
+  await flushOfflineQueue(false);
+  try { await apiCall('POST', { action: 'reset_gmail_cutoff', sinceTs: db.config.gmailDesdeTs }); } catch {}
+  render();
+  toast('Corte de Gmail fijado a AHORA: solo leerá correos futuros');
 }
 
 async function sendTestEmailReport() {

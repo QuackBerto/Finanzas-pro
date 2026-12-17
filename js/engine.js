@@ -19,6 +19,7 @@ const DEFAULT_CATEGORIES = [
   { id: 'cat_edu', nombre: 'Educación', icono: 'fa-graduation-cap', tipo: 'gasto', subcategorias: ['Colegiatura', 'Cursos', 'Libros'] },
   { id: 'cat_gust', nombre: 'Gustos personales', icono: 'fa-mug-hot', tipo: 'gasto', subcategorias: ['Antojos', 'Regalos', 'Hobbies'] },
   { id: 'cat_nom', nombre: 'Nómina / Ingresos', icono: 'fa-money-bill-wave', tipo: 'ingreso', subcategorias: ['Quincena', 'Bono', 'Venta', 'Reembolso'] },
+  { id: 'cat_rend', nombre: 'Rendimientos', icono: 'fa-seedling', tipo: 'ingreso', subcategorias: ['Intereses Cajita/SOFIPO', 'CETES', 'Cashback'] },
   { id: 'cat_otro', nombre: 'Otros', icono: 'fa-shapes', tipo: 'ambos', subcategorias: ['Varios'] }
 ];
 
@@ -121,6 +122,7 @@ function advanceDateByFrequency(dateStr, freq) {
   const d = new Date((dateStr || hoy()) + 'T12:00:00');
   if (freq === 'semanal') d.setDate(d.getDate() + 7);
   else if (freq === 'quincenal') d.setDate(d.getDate() + 15);
+  else if (freq === 'bimestral') d.setMonth(d.getMonth() + 2);
   else if (freq === 'anual') d.setFullYear(d.getFullYear() + 1);
   else d.setMonth(d.getMonth() + 1);
   return d.toISOString().slice(0, 10);
@@ -129,7 +131,7 @@ function advanceDateByFrequency(dateStr, freq) {
 // -------------------- BASE DE DATOS Y MIGRACIÓN SEGURA (v2/v3/v4 -> v5) --------------------
 function emptyDB() {
   return {
-    version: 5,
+    version: 6,
     config: {
       moneda: 'MXN',
       tema: 'dark',
@@ -153,7 +155,9 @@ function emptyDB() {
       emailReporte: '',
       reporteFrecuencia: 'ambos', // 'ambos' | 'semanal' | 'prequincena' | 'off'
       gmailAutoConfirm: false,
-      gmailBancosExtra: ''
+      gmailBancosExtra: '',
+      titularNombre: '',
+      gmailDesdeTs: Date.now()
     },
     aiCache: {
       briefing: { text: '', model: '', updatedAt: 0 },
@@ -161,8 +165,8 @@ function emptyDB() {
     },
     categorias: JSON.parse(JSON.stringify(DEFAULT_CATEGORIES)),
     cuentas: [
-      { id: 1, nombre: 'Nómina / Débito', tipo: 'nomina', saldoInicialCents: 0, saldoCents: 0, limiteCreditoCents: 0, diaCorte: 15, diaPago: 5 },
-      { id: 2, nombre: 'Efectivo', tipo: 'efectivo', saldoInicialCents: 0, saldoCents: 0, limiteCreditoCents: 0 }
+      { id: 1, nombre: 'Nómina / Débito', tipo: 'nomina', saldoInicialCents: 0, saldoCents: 0, limiteCreditoCents: 0, tasaAnual: 0, capitalizacion: 'diaria', topeRendimientoCents: 0, aporteMensualPlanCents: 0, diaCorte: 15, diaPago: 5 },
+      { id: 2, nombre: 'Efectivo', tipo: 'efectivo', saldoInicialCents: 0, saldoCents: 0, limiteCreditoCents: 0, tasaAnual: 0, capitalizacion: 'diaria', topeRendimientoCents: 0, aporteMensualPlanCents: 0 }
     ],
     movimientos: [],
     presupuestos: [
@@ -196,8 +200,8 @@ function normalizeDB(raw) {
   const base = emptyDB();
   if (!raw || typeof raw !== 'object') return recalculateAll(base);
 
-  if (raw.version === 4 || raw.version === 5) {
-    const d = { ...base, ...raw, version: 5 };
+  if (raw.version === 4 || raw.version === 5 || raw.version === 6) {
+    const d = { ...base, ...raw, version: 6 };
     d.config = { ...base.config, ...(raw.config || {}) };
     if (raw.version === 4 && typeof raw.config?.onboardingCompleted === 'undefined') {
       // Si ya tiene datos reales en v4, no interrumpirlo con onboarding obligatorio
@@ -217,9 +221,31 @@ function normalizeDB(raw) {
     if (!Array.isArray(d.recurrentes)) d.recurrentes = [];
     if (!Array.isArray(d.calendarioEventos)) d.calendarioEventos = [];
     if (!Array.isArray(d.pendientesGmail)) d.pendientesGmail = [];
+    if (!d.config.gmailDesdeTs) d.config.gmailDesdeTs = Date.now();
     if (!Array.isArray(d.historialCambios)) d.historialCambios = [];
     d.fondoEmergencia = { ...base.fondoEmergencia, ...(raw.fondoEmergencia || {}) };
     if (!Array.isArray(d.fondoEmergencia.aportaciones)) d.fondoEmergencia.aportaciones = [];
+    // Asegura categoría Rendimientos sin sobrescribir personalizadas
+    if (!d.categorias.some(c => c.nombre === 'Rendimientos')) {
+      d.categorias.push({ id: 'cat_rend', nombre: 'Rendimientos', icono: 'fa-seedling', tipo: 'ingreso', subcategorias: ['Intereses Cajita/SOFIPO', 'CETES', 'Cashback'] });
+    }
+    // Normaliza campos nuevos en cuentas y metas conservando datos existentes
+    d.cuentas = d.cuentas.map(c => ({
+      tasaAnual: 0,
+      capitalizacion: 'diaria',
+      topeRendimientoCents: 0,
+      aporteMensualPlanCents: 0,
+      diaCorte: 15,
+      diaPago: 5,
+      ...c
+    }));
+    d.metas = d.metas.map(g => ({
+      aportePlanCents: 0,
+      frecuenciaPlan: 'quincenal',
+      tasaAnual: 0,
+      cuentaId: null,
+      ...g
+    }));
     return recalculateAll(d);
   }
 
@@ -695,11 +721,167 @@ function buildLocalOnboardingPlan(ans) {
 }
 
 // -------------------- METAS, DEUDAS, CALENDARIO, ANÁLISIS, IA LOCAL --------------------
+// -------------------- MOTOR DE RENDIMIENTO, INTERÉS COMPUESTO Y METAS (v6.0) --------------------
+function simulateCompoundGrowth(saldoInicialCents, aporteMensualCents, tasaAnual, meses, topeCents = 0) {
+  let saldo = Math.max(0, Number(saldoInicialCents || 0));
+  const aporte = Math.max(0, Number(aporteMensualCents || 0));
+  const apr = Math.max(0, Number(tasaAnual || 0)) / 100;
+  const rMes = apr / 12;
+  const tope = Math.max(0, Number(topeCents || 0));
+  let totalIntereses = 0;
+  let totalAportado = 0;
+
+  for (let i = 0; i < meses; i++) {
+    const baseProductiva = tope > 0 ? Math.min(saldo, tope) : saldo;
+    const interes = Math.round(baseProductiva * rMes);
+    totalIntereses += interes;
+    saldo += interes + aporte;
+    totalAportado += aporte;
+  }
+  return {
+    saldoFinalCents: Math.round(saldo),
+    aportadoCents: Math.round(totalAportado),
+    interesesCents: Math.round(totalIntereses)
+  };
+}
+
+function getAccountYieldMetrics(acct) {
+  const saldo = Math.max(0, Number(acct.saldoCents || 0));
+  const tasa = Math.max(0, Number(acct.tasaAnual || 0));
+  const tope = Math.max(0, Number(acct.topeRendimientoCents || 0));
+  const aporteMes = Math.max(0, Number(acct.aporteMensualPlanCents || 0));
+  const cap = acct.capitalizacion || 'diaria';
+
+  if (acct.tipo === 'credito' || tasa <= 0) {
+    return {
+      activa: false, tasa: 0, capitalProductivoCents: 0, excedenteSinTasaCents: 0,
+      diarioCents: 0, mensualCents: 0, anualSoloSaldoCents: 0,
+      p3m: { saldoFinalCents: saldo, interesesCents: 0 },
+      p6m: { saldoFinalCents: saldo, interesesCents: 0 },
+      p12m: { saldoFinalCents: saldo, interesesCents: 0 },
+      p36m: { saldoFinalCents: saldo, interesesCents: 0 }
+    };
+  }
+
+  const capitalProductivoCents = tope > 0 ? Math.min(saldo, tope) : saldo;
+  const excedenteSinTasaCents = tope > 0 ? Math.max(0, saldo - tope) : 0;
+  const apr = tasa / 100;
+  const n = cap === 'diaria' ? 365 : cap === 'mensual' ? 12 : 1;
+  const tea = Math.pow(1 + apr / n, n) - 1;
+
+  const diarioCents = Math.round(capitalProductivoCents * (apr / 365));
+  const mensualCents = Math.round(capitalProductivoCents * (Math.pow(1 + apr / n, n / 12) - 1));
+  const anualSoloSaldoCents = Math.round(capitalProductivoCents * tea);
+
+  return {
+    activa: true, tasa, capitalProductivoCents, excedenteSinTasaCents,
+    diarioCents, mensualCents, anualSoloSaldoCents,
+    p3m: simulateCompoundGrowth(saldo, aporteMes, tasa, 3, tope),
+    p6m: simulateCompoundGrowth(saldo, aporteMes, tasa, 6, tope),
+    p12m: simulateCompoundGrowth(saldo, aporteMes, tasa, 12, tope),
+    p36m: simulateCompoundGrowth(saldo, aporteMes, tasa, 36, tope)
+  };
+}
+
+function getSavingsAccountsSummary(d) {
+  const s = getFinancialSummary(d);
+  const cuentasRend = d.cuentas.filter(c => c.tipo !== 'credito' && Number(c.tasaAnual || 0) > 0);
+  const cuentasCero = d.cuentas.filter(c => c.tipo !== 'credito' && Number(c.tasaAnual || 0) <= 0);
+
+  let capitalRendCents = 0, weightedSum = 0, diarioTotalCents = 0, mensualTotalCents = 0, anualTotalCents = 0;
+  let mejorTasa = 0, mejorCuentaNombre = '';
+
+  cuentasRend.forEach(c => {
+    const ym = getAccountYieldMetrics(c);
+    const bal = Math.max(0, Number(c.saldoCents || 0));
+    capitalRendCents += bal;
+    weightedSum += bal * Number(c.tasaAnual || 0);
+    diarioTotalCents += ym.diarioCents;
+    mensualTotalCents += ym.mensualCents;
+    anualTotalCents += ym.anualSoloSaldoCents;
+    if (Number(c.tasaAnual || 0) > mejorTasa) {
+      mejorTasa = Number(c.tasaAnual || 0);
+      mejorCuentaNombre = c.nombre;
+    }
+  });
+
+  const tasaPromedio = capitalRendCents > 0 ? +(weightedSum / capitalRendCents).toFixed(2) : 0;
+  const saldoCeroCents = cuentasCero.reduce((a, c) => a + Math.max(0, Number(c.saldoCents || 0)), 0);
+  // Colchón operativo: pagos pendientes del mes + $1,500 para gasto diario inmediato
+  const colchonOperativoCents = s.recurrentesPendientesCents + toCents(1500);
+  const dineroOciosoCents = Math.max(0, saldoCeroCents - colchonOperativoCents);
+  const tasaRef = mejorTasa > 0 ? mejorTasa : 10;
+  const costoOportunidadAnualCents = Math.round(dineroOciosoCents * (tasaRef / 100));
+
+  return {
+    cuentasRend, cuentasCero, capitalRendCents, tasaPromedio,
+    diarioTotalCents, mensualTotalCents, anualTotalCents,
+    mejorTasa, mejorCuentaNombre, saldoCeroCents, dineroOciosoCents,
+    tasaRef, costoOportunidadAnualCents
+  };
+}
+
+function simulateGoalCompletion(acumuladoCents, objetivoCents, aporteCents, frecuencia = 'quincenal', tasaAnual = 0) {
+  const faltante = Math.max(0, Number(objetivoCents || 0) - Number(acumuladoCents || 0));
+  if (faltante <= 0) {
+    return { alcanzado: true, periodos: 0, mesesEquiv: 0, interesesGanadosCents: 0, fechaTexto: 'Completada', resumenCorto: 'Meta alcanzada al 100%' };
+  }
+  const dep = Math.max(0, Number(aporteCents || 0));
+  const apr = Math.max(0, Number(tasaAnual || 0)) / 100;
+  if (dep <= 0 && (acumuladoCents <= 0 || apr <= 0)) {
+    return { alcanzado: false, imposible: true, periodos: null, mesesEquiv: null, interesesGanadosCents: 0, fechaTexto: 'Define un depósito', resumenCorto: 'Define un depósito periódico para calcular tiempo' };
+  }
+
+  const periodsPerYear = frecuencia === 'semanal' ? 52 : frecuencia === 'mensual' ? 12 : 24;
+  const daysPerPeriod = frecuencia === 'semanal' ? 7 : frecuencia === 'mensual' ? 30.4375 : 15.21875;
+  const rPeriod = apr / periodsPerYear;
+  let bal = Math.max(0, Number(acumuladoCents || 0));
+  let periodos = 0;
+  let intereses = 0;
+  const maxPeriods = 600;
+
+  while (bal < objetivoCents && periodos < maxPeriods) {
+    periodos++;
+    const interest = Math.round(bal * rPeriod);
+    intereses += interest;
+    bal += interest + dep;
+  }
+
+  const totalDays = Math.ceil(periodos * daysPerPeriod);
+  const estDate = new Date();
+  estDate.setDate(estDate.getDate() + totalDays);
+  const mesesEquiv = +(totalDays / 30.4375).toFixed(1);
+  const unitLabel = frecuencia === 'semanal' ? (periodos === 1 ? 'semana' : 'semanas')
+    : frecuencia === 'mensual' ? (periodos === 1 ? 'mes' : 'meses')
+    : (periodos === 1 ? 'quincena' : 'quincenas');
+  const fechaTexto = periodos >= maxPeriods ? '+20 años' : estDate.toLocaleDateString('es-MX', { month: 'short', year: 'numeric' });
+  const tiempoLegible = periodos >= maxPeriods ? '+20 años' : `${periodos} ${unitLabel} (~${mesesEquiv} meses)`;
+
+  return {
+    alcanzado: false,
+    imposible: false,
+    periodos,
+    mesesEquiv,
+    totalDays,
+    interesesGanadosCents: intereses,
+    fechaTexto,
+    tiempoLegible,
+    resumenCorto: `${tiempoLegible} → Est. ${fechaTexto}`
+  };
+}
+
 function getGoalMetrics(goal) {
   const objetivo = Math.max(1, Number(goal.objetivoCents || 0));
   const acumulado = Number(goal.acumuladoCents || 0);
   const faltante = Math.max(0, objetivo - acumulado);
   const pct = Math.min(100, Math.round((acumulado / objetivo) * 100));
+
+  // Tasa efectiva: la de la meta o la de su cuenta vinculada
+  let tasaEfectiva = Number(goal.tasaAnual || 0);
+  if (tasaEfectiva <= 0 && goal.cuentaId && window.db && Array.isArray(db.cuentas)) {
+    const linked = db.cuentas.find(c => c.id === Number(goal.cuentaId));
+    if (linked && Number(linked.tasaAnual || 0) > 0) tasaEfectiva = Number(linked.tasaAnual);
+  }
 
   let diasRestantes = null, reqDiario = 0, reqSemanal = 0, reqQuincenal = 0, reqMensual = 0;
   if (goal.fechaLimite && faltante > 0) {
@@ -711,21 +893,123 @@ function getGoalMetrics(goal) {
     reqMensual = Math.ceil(faltante / Math.max(1, diasRestantes / 30));
   }
 
-  let proyeccionTexto = 'Sin aportaciones aún para proyectar fecha.';
+  // 1. Proyección según depósito planeado por el usuario (con tasa si aplica)
+  const aportePlanCents = Number(goal.aportePlanCents || 0);
+  const freqPlan = goal.frecuenciaPlan || 'quincenal';
+  const simPlan = aportePlanCents > 0
+    ? simulateGoalCompletion(acumulado, objetivo, aportePlanCents, freqPlan, tasaEfectiva)
+    : null;
+
+  // Acelerador (+$200 por periodo)
+  let aceleradorTexto = '';
+  if (simPlan && !simPlan.alcanzado && !simPlan.imposible && simPlan.periodos > 2) {
+    const extraStep = toCents(200);
+    const simFast = simulateGoalCompletion(acumulado, objetivo, aportePlanCents + extraStep, freqPlan, tasaEfectiva);
+    const savedDays = Math.max(0, (simPlan.totalDays || 0) - (simFast.totalDays || 0));
+    if (savedDays >= 15) {
+      const savedMonths = +(savedDays / 30.4375).toFixed(1);
+      aceleradorTexto = `Si subes +${fmtCents(extraStep, false)}/${freqPlan === 'semanal' ? 'sem' : freqPlan === 'mensual' ? 'mes' : 'qna'}, terminas ~${savedMonths >= 1 ? savedMonths + ' meses' : savedDays + ' días'} antes (${simFast.fechaTexto}).`;
+    }
+  }
+
+  // 2. Proyección según ritmo histórico real de aportaciones
+  let proyeccionTexto = simPlan ? simPlan.resumenCorto : 'Define un depósito periódico para ver tu tiempo estimado.';
   const aps = goal.aportaciones || [];
-  if (faltante === 0) proyeccionTexto = 'Objetivo cumplido al 100%.';
-  else if (aps.length > 0) {
+  if (faltante === 0) {
+    proyeccionTexto = 'Objetivo cumplido al 100%.';
+  } else if (!simPlan && aps.length > 0) {
     const totalAps = aps.reduce((a, b) => a + Number(b.montoCents || 0), 0);
     const firstDate = aps[aps.length - 1].fecha || goal.fechaCreacion || hoy();
     const mesesTrans = Math.max(1, (new Date(hoy() + 'T12:00:00') - new Date(firstDate + 'T12:00:00')) / (86400000 * 30));
     const ritmoMensual = Math.round(totalAps / mesesTrans);
     if (ritmoMensual > 0) {
-      const estDate = new Date();
-      estDate.setMonth(estDate.getMonth() + Math.ceil(faltante / ritmoMensual));
-      proyeccionTexto = `Est. ${estDate.toLocaleDateString('es-MX', { month: 'short', year: 'numeric' })} (ritmo: ${fmtCents(ritmoMensual)}/mes)`;
+      const simReal = simulateGoalCompletion(acumulado, objetivo, ritmoMensual, 'mensual', tasaEfectiva);
+      proyeccionTexto = `${simReal.resumenCorto} (ritmo real: ${fmtCents(ritmoMensual)}/mes)`;
     }
   }
-  return { faltante, pct, diasRestantes, reqDiario, reqSemanal, reqQuincenal, reqMensual, proyeccionTexto };
+
+  return {
+    faltante, pct, tasaEfectiva, diasRestantes,
+    reqDiario, reqSemanal, reqQuincenal, reqMensual,
+    simPlan, aceleradorTexto, proyeccionTexto
+  };
+}
+
+function getNetWorthProjection12M(d) {
+  const s = getFinancialSummary(d, 'mensual');
+  const ys = getSavingsAccountsSummary(d);
+  const an = getAnalytics(d);
+  const monthsWithData = an.months.filter(m => m.ingCents > 0 || m.gasCents > 0);
+  const avgNetFlowCents = monthsWithData.length
+    ? Math.round(monthsWithData.reduce((a, m) => a + (m.ingCents - m.gasCents), 0) / monthsWithData.length)
+    : Number(d.config.ahorroObjetivoCents || 0) * 2;
+  const projected12MCents = s.patrimonioNetoCents + (avgNetFlowCents * 12) + ys.anualTotalCents;
+  return {
+    actualCents: s.patrimonioNetoCents,
+    avgNetFlowCents,
+    intereses12MCents: ys.anualTotalCents,
+    projected12MCents,
+    supuesto: `Supuesto: flujo mensual promedio de ${fmtCents(avgNetFlowCents)} + ${fmtCents(ys.anualTotalCents)} en rendimientos estimados durante 12 meses.`
+  };
+}
+
+function buildLocalBudgetSuggestions(d) {
+  const cutoff = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
+  const recent = d.movimientos.filter(m => m.tipo === 'gasto' && m.fecha >= cutoff);
+  const byCat = {};
+  recent.forEach(m => { byCat[m.categoria] = (byCat[m.categoria] || 0) + m.montoCents; });
+  const entries = Object.entries(byCat).map(([categoria, sum60]) => ({
+    categoria,
+    limiteMensualCents: Math.max(toCents(200), Math.round((sum60 / 2) * 0.95)),
+    tipoGasto: ['Servicios', 'Suscripciones'].includes(categoria) ? 'fijo' : 'variable'
+  })).sort((a, b) => b.limiteMensualCents - a.limiteMensualCents);
+  return {
+    resumen: entries.length
+      ? 'Sugerencia calculada con tu promedio real de los últimos 60 días aplicando un recorte saludable de 5%.'
+      : 'Aún no hay suficientes gastos registrados; registra algunos movimientos o usa el Asistente de Perfil.',
+    sugerencias: entries.slice(0, 8)
+  };
+}
+
+function buildLocalGoalOptimizer(d) {
+  const s = getFinancialSummary(d, 'quincenal');
+  const active = d.metas.filter(g => g.acumuladoCents < g.objetivoCents);
+  const budgetQ = Math.max(Number(d.config.ahorroObjetivoCents || 0), Math.round(Math.max(0, s.ingresosPeriodoCents - s.gastosPeriodoCents) * 0.5));
+  if (!active.length) return { titulo: 'Sin metas pendientes', resumen: 'Crea al menos una meta de ahorro para calcular el reparto quincenal.', recomendaciones: [] };
+  const perGoal = Math.max(toCents(100), Math.round(budgetQ / active.length));
+  const recs = active.map(g => {
+    const gm = getGoalMetrics(g);
+    const sug = gm.reqQuincenal > 0 ? Math.min(gm.reqQuincenal, budgetQ) : perGoal;
+    const sim = simulateGoalCompletion(g.acumuladoCents, g.objetivoCents, sug, 'quincenal', gm.tasaEfectiva);
+    return `${g.nombre}: aporta ${fmtCents(sug)}/quincena → terminarías en ${sim.tiempoLegible} (${sim.fechaTexto}).`;
+  });
+  return {
+    titulo: `Plan de reparto quincenal (${fmtCents(budgetQ)}/quincena)`,
+    resumen: 'Distribución basada en tu meta de ahorro quincenal y fechas límite registradas.',
+    recomendaciones: recs
+  };
+}
+
+function buildLocalYieldAdvisor(d) {
+  const ys = getSavingsAccountsSummary(d);
+  const tips = [];
+  if (ys.cuentasRend.length === 0) {
+    tips.push('Aún no tienes registrada ninguna cuenta con tasa de rendimiento (ej. Cajita Nu, Mercado Pago, CETES, Stori o Klar). Agrégala arriba para proyectar tus ganancias.');
+  } else {
+    tips.push(`Tu mejor cuenta actual es ${ys.mejorCuentaNombre} (${ys.mejorTasa}% anual). En conjunto generas aprox. ${fmtCents(ys.mensualTotalCents)}/mes (${fmtCents(ys.anualTotalCents)}/año).`);
+  }
+  if (ys.dineroOciosoCents > toCents(500)) {
+    tips.push(`Detectamos aprox. ${fmtCents(ys.dineroOciosoCents)} en cuentas al 0% por encima de tus pagos pendientes. Moverlo al ${ys.tasaRef}% anual te daría ~${fmtCents(ys.costoOportunidadAnualCents)} extra al año.`);
+  } else {
+    tips.push('Tu dinero líquido está bien equilibrado entre operación diaria y cuentas productivas.');
+  }
+  ys.cuentasRend.forEach(c => {
+    const ym = getAccountYieldMetrics(c);
+    if (ym.excedenteSinTasaCents > 0) {
+      tips.push(`${c.nombre} supera su tope de rendimiento por ${fmtCents(ym.excedenteSinTasaCents)}; te conviene mover ese excedente a otra cuenta con tasa.`);
+    }
+  });
+  return { titulo: 'Diagnóstico de Rendimiento', resumen: 'Análisis basado en tus saldos y tasas actuales.', consejos: tips };
 }
 
 function simulateDebtPlan(deudas, extraMonthlyCents = 0, method = 'avalancha') {
@@ -767,41 +1051,180 @@ function simulateDebtPlan(deudas, extraMonthlyCents = 0, method = 'avalancha') {
   };
 }
 
-function getCalendarEvents(d) {
-  const events = [];
-  const mes = mesActualStr();
-  const now = new Date();
-  const y = now.getFullYear(), m = now.getMonth(), last = new Date(y, m + 1, 0).getDate();
-  const mm = String(m + 1).padStart(2, '0');
+function getRecurringDatesInMonth(r, year, month) {
+  const lastDay = new Date(year, month + 1, 0).getDate();
+  const mm = String(month + 1).padStart(2, '0');
+  const freq = r.frecuencia || 'mensual';
+  const anchorStr = r.proximaFecha || nextDateForDay(r.diaPago || 15);
+  const anchorParts = anchorStr.split('-').map(n => parseInt(n, 10));
+  const ay = anchorParts[0] || year;
+  const am = (anchorParts[1] || (month + 1)) - 1;
+  const ad = Math.min(31, Math.max(1, r.diaPago || anchorParts[2] || 15));
 
+  if (freq === 'mensual') {
+    const dd = String(Math.min(ad, lastDay)).padStart(2, '0');
+    return [`${year}-${mm}-${dd}`];
+  }
+  if (freq === 'bimestral') {
+    const monthDiff = (year - ay) * 12 + (month - am);
+    if (Math.abs(monthDiff) % 2 !== 0) return [];
+    const dd = String(Math.min(ad, lastDay)).padStart(2, '0');
+    return [`${year}-${mm}-${dd}`];
+  }
+  if (freq === 'anual') {
+    if (month !== am) return [];
+    const dd = String(Math.min(ad, lastDay)).padStart(2, '0');
+    return [`${year}-${mm}-${dd}`];
+  }
+  if (freq === 'quincenal') {
+    const d1 = Math.min(ad <= 15 ? ad : Math.max(1, ad - 15), 15);
+    const d2 = Math.min(d1 + 15, lastDay);
+    return [
+      `${year}-${mm}-${String(d1).padStart(2, '0')}`,
+      `${year}-${mm}-${String(d2).padStart(2, '0')}`
+    ];
+  }
+  if (freq === 'semanal') {
+    const out = [];
+    const targetStart = new Date(year, month, 1, 12, 0, 0);
+    const targetEnd = new Date(year, month, lastDay, 12, 0, 0);
+    const anchorDate = new Date(ay, am, Math.min(ad, 28), 12, 0, 0);
+    const diffDays = Math.floor((targetStart - anchorDate) / 86400000);
+    const offset = ((diffDays % 7) + 7) % 7;
+    const first = new Date(targetStart.getTime() + ((7 - offset) % 7) * 86400000);
+    for (let cur = new Date(first); cur <= targetEnd; cur.setDate(cur.getDate() + 7)) {
+      out.push(`${year}-${mm}-${String(cur.getDate()).padStart(2, '0')}`);
+    }
+    return out;
+  }
+  const dd = String(Math.min(ad, lastDay)).padStart(2, '0');
+  return [`${year}-${mm}-${dd}`];
+}
+
+function getCalendarEvents(d, yearOpt = null, monthOpt = null) {
+  const events = [];
+  const now = new Date();
+  const y = (yearOpt !== null && yearOpt !== undefined) ? Number(yearOpt) : now.getFullYear();
+  const m = (monthOpt !== null && monthOpt !== undefined) ? Number(monthOpt) : now.getMonth();
+  const last = new Date(y, m + 1, 0).getDate();
+  const mm = String(m + 1).padStart(2, '0');
+  const targetYm = `${y}-${mm}`;
+  const isCurrentOrPastMonth = targetYm <= mesActualStr();
+
+  // 1. Fechas de nómina
   String(d.config.fechasPago || '15,30').split(/[^0-9]+/).map(n => parseInt(n, 10)).filter(n => n >= 1 && n <= 31).forEach(pd => {
     events.push({
-      id: `nom_${pd}`, fecha: `${y}-${mm}-${String(Math.min(pd, last)).padStart(2, '0')}`,
-      titulo: 'Pago de Nómina', tipo: 'nomina',
-      montoCents: d.config.frecuenciaPago === 'mensual' ? d.config.ingresoMensualCents : d.config.ingresoQuincenalCents, realizado: false
+      id: `nom_${targetYm}_${pd}`,
+      fecha: `${y}-${mm}-${String(Math.min(pd, last)).padStart(2, '0')}`,
+      titulo: 'Nómina',
+      etiquetaCorta: 'Nómina',
+      tipo: 'nomina',
+      categoria: 'Nómina / Ingresos',
+      montoCents: d.config.frecuenciaPago === 'mensual' ? d.config.ingresoMensualCents : d.config.ingresoQuincenalCents,
+      realizado: false
     });
   });
+
+  // 2. Pagos recurrentes y suscripciones (Netflix, Spotify, Luz, Internet, etc.) proyectados al mes elegido
   d.recurrentes.filter(r => r.activo).forEach(r => {
-    events.push({
-      id: `rec_${r.id}`, refId: r.id, fecha: r.proximaFecha || nextDateForDay(15),
-      titulo: r.nombre, tipo: r.categoria === 'Suscripciones' ? 'suscripcion' : 'servicio',
-      montoCents: r.montoCents, realizado: r.ultimoPagoMes === mes
+    const dates = getRecurringDatesInMonth(r, y, m);
+    dates.forEach((f, idx) => {
+      const pagadoEsteMes = r.ultimoPagoMes === targetYm || (isCurrentOrPastMonth && Array.isArray(r.pagosMeses) && r.pagosMeses.includes(targetYm));
+      events.push({
+        id: `rec_${r.id}_${idx}`,
+        refId: r.id,
+        fecha: f,
+        titulo: r.nombre,
+        etiquetaCorta: String(r.nombre || 'Pago').slice(0, 10),
+        tipo: r.categoria === 'Suscripciones' ? 'suscripcion' : 'servicio',
+        categoria: r.categoria || 'Servicios',
+        frecuencia: r.frecuencia || 'mensual',
+        cuentaId: r.cuentaId,
+        montoCents: r.montoCents,
+        realizado: pagadoEsteMes
+      });
     });
   });
+
+  // 3. Deudas y MSI activos
   d.deudas.filter(x => x.saldoPendienteCents > 0).forEach(x => {
+    const dia = x.diaLimite || parseDiaNum(x.proximoPago);
+    const fecha = `${y}-${mm}-${String(Math.min(dia, last)).padStart(2, '0')}`;
+    const abonoMes = (x.abonos || []).some(a => (a.fecha || '').startsWith(targetYm));
     events.push({
-      id: `deuda_${x.id}`, refId: x.id, fecha: x.proximoPago || nextDateForDay(x.diaLimite || 15),
-      titulo: `Pago deuda: ${x.nombre}`, tipo: 'deuda', montoCents: x.pagoMinimoCents, realizado: false
+      id: `deuda_${x.id}`,
+      refId: x.id,
+      fecha,
+      titulo: `Deuda: ${x.nombre}`,
+      etiquetaCorta: String(x.nombre || 'Deuda').slice(0, 10),
+      tipo: 'deuda',
+      categoria: 'Deuda',
+      montoCents: x.pagoMinimoCents,
+      realizado: abonoMes
     });
   });
-  d.cuentas.filter(c => c.tipo === 'credito' && c.saldoCents > 0).forEach(c => {
+
+  // 4. Tarjetas de Crédito: día de corte y fecha límite de pago
+  d.cuentas.filter(c => c.tipo === 'credito').forEach(c => {
+    const diaCorte = Math.min(Number(c.diaCorte || 15), last);
     events.push({
-      id: `tc_${c.id}`, refId: c.id, fecha: nextDateForDay(c.diaPago || 5),
-      titulo: `Pago TC: ${c.nombre}`, tipo: 'tarjeta', montoCents: c.saldoCents, realizado: false
+      id: `tc_corte_${c.id}`,
+      refId: c.id,
+      fecha: `${y}-${mm}-${String(diaCorte).padStart(2, '0')}`,
+      titulo: `Corte TC: ${c.nombre}`,
+      etiquetaCorta: `Corte ${String(c.nombre || 'TC').slice(0, 5)}`,
+      tipo: 'corte_tc',
+      categoria: 'Tarjeta',
+      montoCents: 0,
+      realizado: false
+    });
+    const diaPago = Math.min(Number(c.diaPago || 5), last);
+    events.push({
+      id: `tc_${c.id}`,
+      refId: c.id,
+      fecha: `${y}-${mm}-${String(diaPago).padStart(2, '0')}`,
+      titulo: `Pago TC: ${c.nombre}`,
+      etiquetaCorta: `Pago ${String(c.nombre || 'TC').slice(0, 6)}`,
+      tipo: 'tarjeta',
+      categoria: 'Tarjeta',
+      montoCents: Math.max(0, Number(c.saldoCents || 0)),
+      realizado: false
     });
   });
-  (d.calendarioEventos || []).forEach(ev => events.push({ ...ev, id: `cal_${ev.id}`, refId: ev.id }));
+
+  // 5. Eventos manuales / únicos agendados en ese mes
+  (d.calendarioEventos || []).filter(ev => (ev.fecha || '').startsWith(targetYm)).forEach(ev => {
+    events.push({
+      ...ev,
+      id: `cal_${ev.id}`,
+      refId: ev.id,
+      etiquetaCorta: String(ev.titulo || 'Evento').slice(0, 10)
+    });
+  });
+
   return events.sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+}
+
+function getCalendarMonthSummary(events) {
+  const outflows = events.filter(e => e.tipo !== 'nomina' && e.tipo !== 'corte_tc');
+  let totalPagosCents = 0, pagadoCents = 0, pendienteCents = 0;
+  let q1Cents = 0, q1Count = 0, q2Cents = 0, q2Count = 0;
+  let subsCents = 0, subsCount = 0;
+
+  outflows.forEach(e => {
+    const amt = Number(e.montoCents || 0);
+    const day = parseInt((e.fecha || '0000-00-15').slice(8, 10), 10);
+    totalPagosCents += amt;
+    if (e.realizado) pagadoCents += amt;
+    else pendienteCents += amt;
+
+    if (day <= 15) { q1Cents += amt; q1Count++; }
+    else { q2Cents += amt; q2Count++; }
+
+    if (e.tipo === 'suscripcion') { subsCents += amt; subsCount++; }
+  });
+
+  return { totalPagosCents, pagadoCents, pendienteCents, q1Cents, q1Count, q2Cents, q2Count, subsCents, subsCount };
 }
 
 function getAnalytics(d) {
@@ -832,6 +1255,7 @@ function getAnalytics(d) {
   const recMensualCents = d.recurrentes.filter(r => r.activo).reduce((a, r) => {
     if (r.frecuencia === 'semanal') return a + r.montoCents * 4;
     if (r.frecuencia === 'quincenal') return a + r.montoCents * 2;
+    if (r.frecuencia === 'bimestral') return a + Math.round(r.montoCents / 2);
     if (r.frecuencia === 'anual') return a + Math.round(r.montoCents / 12);
     return a + r.montoCents;
   }, 0);

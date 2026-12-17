@@ -1,10 +1,8 @@
-# Finanzas Pro 5.1 — Automatización Gmail + Reportes del Contador
+# Finanzas Pro 6.1 — Calendario Visual de Pagos y Suscripciones
 
-Incluye todo lo de la v5.0 más dos automatizaciones en segundo plano dentro de Google Apps Script:
-1. **Lector automático de notificaciones bancarias en Gmail (cada hora):** Detecta compras y transferencias reales de bancos en México (Nu, BBVA, Banamex, Santander, Mercado Pago, Liverpool, Hey Banco, Klar, Stori, Plata, Spin, PayPal, etc.), descarta OTPs y promos con la cascada multi-modelo Gemini y los manda a tu bandeja **"Por confirmar"** en Inicio (o los registra directo si activas el modo automático).
-2. **Reporte automático del contador por correo:** Envía un correo HTML ejecutivo los domingos y/o días 14 y 29 (pre-quincena) con tu disponible real, gastos de 7 días, top categorías, pagos próximos, alertas de presupuesto y 3 recomendaciones de la IA.
-
-## Activación en 3 pasos
-1. Pega `google-apps-script/Codigo.gs` en tu proyecto de Google Apps Script y guarda (`Ctrl + S`).
-2. En el menú desplegable de funciones (arriba del editor), selecciona **`autorizarYActivarTodo`** y pulsa **Ejecutar** una sola vez para aprobar permisos de Gmail/Correo/Triggers y activar las tareas automáticas.
-3. Publica una **Versión nueva** (*Implementar → Administrar implementaciones → Lápiz → Versión nueva*) y sube el contenido del ZIP a tu repositorio `Finanzas-pro` en GitHub.
+Actualización sobre v6.0 enfocada en ver de un vistazo todos tus días de cobro (Netflix, Spotify, Crunchyroll, Internet, Luz CFE, tarjetas de crédito, deudas y nómina):
+- **Calendario mensual navegable (`← Mes →` + `Hoy`):** Proyecta automáticamente tus pagos mensuales, bimestrales, quincenales, semanales y anuales a meses futuros.
+- **Etiquetas visibles directo en cada día:** Muestra el nombre corto del pago (`Netflix`, `Spotify`, `Luz`, `Nómina`, `Corte TC`, `Pago TC`) y el total diario sin tener que abrir cada fecha.
+- **Carga por Quincena:** Calcula cuánto dinero te cobran en la **1ra Quincena (1–15)** vs **2da Quincena (16–fin)** para anticipar quincenas pesadas.
+- **Alta rápida con plantillas 1 toque:** Netflix, Spotify, YouTube, Crunchyroll, Disney+/Max, PS Plus, Internet, Luz CFE, Plan Celular y Gimnasio, con botón **Pagar** directo en la agenda.
+- **100% compatible con `Codigo-v6.0.js`:** No necesitas republicar Google Apps Script si ya tenías la v6.0 activa.
