@@ -8,14 +8,14 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Finanzas Pro">
   <meta name="theme-color" content="#090C12">
-  <title>Finanzas Pro 6.2</title>
+  <title>Finanzas Pro 6.5</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="css/theme.css?v=6.2">
+  <link rel="stylesheet" href="css/theme.css?v=6.5">
 </head>
 <body class="min-h-screen overflow-x-hidden">
 
@@ -70,7 +70,7 @@
 
   <!-- MODAL DINÁMICO PARA ONBOARDING Y RITUAL DE QUINCENA -->
   <div id="wizardModal" class="fixed inset-0 z-[78] bg-black/75 backdrop-blur-md hidden items-end sm:items-center justify-center p-0 sm:p-4 no-print">
-    <div id="wizardContent" class="fp-card w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 pb-8 sm:pb-6 max-h-[92vh] overflow-y-auto sheet-in" style="background: var(--bg-sec);"></div>
+    <div id="wizardContent" class="fp-card w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 pb-8 sm:pb-6 max-h-[92vh] overflow-y-auto sheet-in" style="background: var(--bg-sec);"></div>
   </div>
 
   <!-- CAJÓN DE MENÚ COMPLETO (MÓVIL — TODO A 1 TOQUE) -->
@@ -179,7 +179,7 @@
         </div>
         <div>
           <h1 class="font-extrabold text-sm tracking-tight leading-tight">Finanzas Pro</h1>
-          <span class="text-[10px] text-pos font-bold uppercase tracking-wider">v6.2 • Contador IA</span>
+          <span class="text-[10px] text-pos font-bold uppercase tracking-wider">v6.5 • Contador IA</span>
         </div>
       </div>
 
@@ -263,11 +263,12 @@
       window._fpErr((e.message || 'Error JS') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
     });
   </script>
-  <script src="js/engine.js?v=6.2" onerror="window._fpErr('Falta subir js/engine.js')"></script>
-  <script src="js/sync.js?v=6.2" onerror="window._fpErr('Falta subir js/sync.js')"></script>
-  <script src="js/views-core.js?v=6.2" onerror="window._fpErr('Falta subir js/views-core.js')"></script>
-  <script src="js/views-extra.js?v=6.2" onerror="window._fpErr('Falta subir js/views-extra.js')"></script>
-  <script src="js/app.js?v=6.2" onerror="window._fpErr('Falta subir js/app.js')"></script>
+  <script src="js/engine.js?v=6.5" onerror="window._fpErr('Falta subir js/engine.js')"></script>
+  <script src="js/sync.js?v=6.5" onerror="window._fpErr('Falta subir js/sync.js')"></script>
+  <script src="js/views-core.js?v=6.5" onerror="window._fpErr('Falta subir js/views-core.js')"></script>
+  <script src="js/views-extra.js?v=6.5" onerror="window._fpErr('Falta subir js/views-extra.js')"></script>
+  <script src="js/wizards.js?v=6.5" onerror="window._fpErr('Falta subir js/wizards.js')"></script>
+  <script src="js/app.js?v=6.5" onerror="window._fpErr('Falta subir js/app.js')"></script>
   <script>
     setTimeout(function() {
       var r = document.getElementById('viewRoot');

@@ -48,7 +48,10 @@ const ui = {
   calMonth: new Date().getMonth(),
   calSelectedDate: null,
   calFilter: 'all',
-  cardFilter: 'all'
+  cardFilter: 'all',
+  editDebtId: null,
+  calAIResult: null,
+  telegramStatus: { configured: false, chatIdMasked: '', webhookOk: false }
 };
 
 let wizardState = null; // { mode: 'onboarding'|'ritual', step: 1, data: {...}, plan: null, loadingPlan: false }
@@ -149,6 +152,7 @@ function navigate(route) {
   document.getElementById('pageTitle').innerText = titles[route] || 'Finanzas Pro';
   renderNav();
   render();
+  if (route === 'config') refreshTelegramStatusSilent();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -253,260 +257,6 @@ function render() {
   if (ui.route === 'analisis' && ui.anTab !== 'reportes') mountAnalyticsCharts();
 }
 
-// ==================== WIZARDS: ONBOARDING Y RITUAL DE QUINCENA ====================
-function renderWizard() {
-  const modal = document.getElementById('wizardModal');
-  const box = document.getElementById('wizardContent');
-  if (!wizardState || !modal || !box) return;
-  modal.classList.remove('hidden'); modal.classList.add('flex');
-  box.innerHTML = wizardState.mode === 'onboarding' ? renderOnboardingWizardHtml(wizardState) : renderRitualWizardHtml(wizardState);
-}
-
-function closeWizardModal() {
-  const modal = document.getElementById('wizardModal');
-  if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
-  wizardState = null;
-}
-
-function maybeAutoTriggerOnboarding() {
-  if (!db.config.onboardingCompleted && db.movimientos.length === 0 && !wizardState) {
-    openOnboardingWizard();
-  }
-}
-
-function openOnboardingWizard() {
-  wizardState = {
-    mode: 'onboarding',
-    step: 1,
-    loadingPlan: false,
-    plan: null,
-    data: {
-      frecuenciaPago: db.config.frecuenciaPago || 'quincenal',
-      montoPago: fromCents(db.config.frecuenciaPago === 'mensual' ? db.config.ingresoMensualCents : db.config.ingresoQuincenalCents) || 8000,
-      fechasPago: db.config.fechasPago || '15,30',
-      cuentas: [
-        { nombre: 'Nómina / Débito', tipo: 'nomina', saldo: 0, checked: true },
-        { nombre: 'Efectivo', tipo: 'efectivo', saldo: 0, checked: true },
-        { nombre: 'Nu / Ahorro', tipo: 'ahorro', saldo: 0, checked: false },
-        { nombre: 'BBVA / Banco', tipo: 'banco', saldo: 0, checked: false },
-        { nombre: 'Tarjeta de Crédito', tipo: 'credito', saldo: 0, checked: false }
-      ],
-      recurrentes: [
-        { nombre: 'Luz (CFE)', categoria: 'Servicios', monto: 400, checked: true },
-        { nombre: 'Internet', categoria: 'Servicios', monto: 550, checked: true },
-        { nombre: 'Plan Celular', categoria: 'Servicios', monto: 250, checked: true },
-        { nombre: 'Renta / Vivienda', categoria: 'Servicios', monto: 4500, checked: false },
-        { nombre: 'Spotify / Música', categoria: 'Suscripciones', monto: 129, checked: false },
-        { nombre: 'YouTube / Streaming', categoria: 'Suscripciones', monto: 159, checked: false },
-        { nombre: 'PS Plus / Gaming', categoria: 'Suscripciones', monto: 200, checked: false },
-        { nombre: 'Gimnasio', categoria: 'Salud', monto: 650, checked: false }
-      ],
-      deudas: [],
-      objetivoPrincipal: db.config.objetivoPrincipal || 'control',
-      metaNombre: '',
-      metaMonto: 15000,
-      metaFecha: ''
-    }
-  };
-  renderWizard();
-}
-
-function addOnboardingDebt() {
-  const nom = (document.getElementById('obDeudaNom')?.value || '').trim();
-  const sal = parseFloat(document.getElementById('obDeudaSal')?.value) || 0;
-  const min = parseFloat(document.getElementById('obDeudaMin')?.value) || 0;
-  if (!nom || sal <= 0) return toast('Escribe nombre y saldo pendiente', true);
-  wizardState.data.deudas.push({ nombre: nom, saldo: sal, pagoMinimo: min || Math.round(sal * 0.1) });
-  renderWizard();
-}
-
-function skipOnboarding() {
-  db.config.onboardingCompleted = true;
-  closeWizardModal();
-  saveDB();
-  render();
-}
-
-async function generateOnboardingPlan() {
-  const d = wizardState.data;
-  const payloadAns = {
-    frecuenciaPago: d.frecuenciaPago,
-    montoPago: Number(d.montoPago) || 8000,
-    fechasPago: d.fechasPago || '15,30',
-    cuentas: d.cuentas.filter(c => c.checked).map(c => ({ nombre: c.nombre, tipo: c.tipo, saldo: Number(c.saldo) || 0 })),
-    recurrentes: d.recurrentes.filter(r => r.checked && Number(r.monto) > 0).map(r => ({ nombre: r.nombre, categoria: r.categoria, monto: Number(r.monto) })),
-    deudas: d.deudas,
-    objetivoPrincipal: d.objetivoPrincipal,
-    metaNombre: d.metaNombre,
-    metaMonto: Number(d.metaMonto) || 0
-  };
-
-  wizardState.step = 6;
-  wizardState.loadingPlan = true;
-  wizardState.plan = buildLocalOnboardingPlan(payloadAns);
-  renderWizard();
-
-  if (!API_URL.includes('TU_ID_AQUI') && navigator.onLine) {
-    try {
-      const res = await apiCall('POST', { action: 'ai_onboarding_plan', respuestas: JSON.stringify(payloadAns) });
-      if (res.ok && res.plan) {
-        const local = wizardState.plan;
-        const aiP = res.plan;
-        if (Array.isArray(aiP.presupuestos) && aiP.presupuestos.length) {
-          local.presupuestos = aiP.presupuestos
-            .map(p => ({ categoria: mapLegacyCategory(p.categoria), limiteCents: toCents(p.limiteMensual || p.limite), tipoGasto: p.tipoGasto === 'fijo' ? 'fijo' : 'variable' }))
-            .filter(p => p.limiteCents > 0);
-        }
-        if (Number(aiP.ahorroQuincenal) > 0) local.ahorroQuincenalCents = toCents(aiP.ahorroQuincenal);
-        if (aiP.consejo) local.consejo = aiP.consejo;
-        if (res.modelUsed) local.modelUsed = res.modelUsed;
-        wizardState.plan = local;
-      }
-    } catch {}
-  }
-
-  wizardState.loadingPlan = false;
-  renderWizard();
-}
-
-function applyOnboardingPlan() {
-  if (!wizardState || !wizardState.plan) return;
-  const d = wizardState.data;
-  const p = wizardState.plan;
-
-  db.config.frecuenciaPago = d.frecuenciaPago;
-  db.config.periodoPresupuesto = d.frecuenciaPago === 'mensual' ? 'mensual' : 'quincenal';
-  ui.periodMode = db.config.periodoPresupuesto;
-  db.config.ingresoMensualCents = p.ingresoMensualCents;
-  db.config.ingresoQuincenalCents = p.ingresoQuincenalCents;
-  db.config.fechasPago = d.fechasPago || '15,30';
-  db.config.ahorroObjetivoCents = p.ahorroQuincenalCents;
-  db.config.objetivoPrincipal = d.objetivoPrincipal;
-  db.config.onboardingCompleted = true;
-
-  // Cuentas: crea las seleccionadas si no existen; si existen y no hay movimientos, actualiza saldo inicial
-  const selectedAccts = d.cuentas.filter(c => c.checked);
-  if (selectedAccts.length && db.movimientos.length === 0) {
-    db.cuentas = selectedAccts.map((c, idx) => ({
-      id: idx + 1, nombre: c.nombre, tipo: c.tipo,
-      saldoInicialCents: toCents(c.saldo), saldoCents: toCents(c.saldo), limiteCreditoCents: 0, diaCorte: 15, diaPago: 5
-    }));
-    db.config.cuentaPrincipalId = db.cuentas[0].id;
-    db.config.ultimaCuentaId = db.cuentas[0].id;
-  } else {
-    selectedAccts.forEach(c => {
-      if (!db.cuentas.some(ex => ex.nombre.toLowerCase() === c.nombre.toLowerCase())) {
-        db.cuentas.push({ id: uid(), nombre: c.nombre, tipo: c.tipo, saldoInicialCents: toCents(c.saldo), saldoCents: toCents(c.saldo), limiteCreditoCents: 0, diaCorte: 15, diaPago: 5 });
-      }
-    });
-  }
-
-  // Recurrentes
-  d.recurrentes.filter(r => r.checked && Number(r.monto) > 0).forEach(r => {
-    if (!db.recurrentes.some(ex => ex.nombre.toLowerCase() === r.nombre.toLowerCase())) {
-      db.recurrentes.push({ id: uid(), nombre: r.nombre, tipo: 'gasto', montoCents: toCents(r.monto), frecuencia: 'mensual', categoria: r.categoria, proximaFecha: nextDateForDay(15), cuentaId: db.cuentas[0].id, ultimoPagoMes: '', activo: true });
-    }
-  });
-
-  // Deudas
-  d.deudas.forEach(x => {
-    if (!db.deudas.some(ex => ex.nombre.toLowerCase() === x.nombre.toLowerCase())) {
-      db.deudas.push({ id: uid(), nombre: x.nombre, tipo: 'prestamo', originalCents: toCents(x.saldo), saldoBaseCents: toCents(x.saldo), saldoPendienteCents: toCents(x.saldo), tasaAnual: 0, pagoMinimoCents: toCents(x.pagoMinimo), diaLimite: 15, proximoPago: nextDateForDay(15), abonos: [] });
-    }
-  });
-
-  // Presupuestos propuestos
-  if (Array.isArray(p.presupuestos) && p.presupuestos.length) {
-    db.presupuestos = p.presupuestos.map((b, idx) => ({ id: uid() + idx, categoria: b.categoria, limiteCents: b.limiteCents, tipoGasto: b.tipoGasto || 'variable' }));
-  }
-
-  // Meta sugerida si no existe ninguna
-  if (p.metaSugerida && db.metas.length === 0) {
-    db.metas.push({
-      id: uid(), nombre: p.metaSugerida.nombre, descripcion: 'Creada con Asistente de Perfil',
-      tipoObjetivo: d.objetivoPrincipal === 'emergencia' ? 'Fondo de emergencia' : 'Ahorro libre',
-      objetivoCents: p.metaSugerida.objetivoCents, saldoInicialCents: 0, acumuladoCents: 0,
-      fechaCreacion: hoy(), fechaLimite: p.metaSugerida.fechaLimite || '', aportaciones: []
-    });
-  }
-
-  db.aiCache.briefing = { text: p.consejo, model: p.modelUsed || 'Asistente de Perfil', updatedAt: Date.now() };
-  logChange(db, 'Perfil', 'Plan financiero inicial armado automáticamente');
-  closeWizardModal();
-  saveDB(true);
-  render();
-  toast('Tu contador personal quedó configurado');
-}
-
-function openRitualQuincena() {
-  const isM = db.config.frecuenciaPago === 'mensual';
-  wizardState = {
-    mode: 'ritual',
-    step: 1,
-    data: {
-      nomina: fromCents(isM ? db.config.ingresoMensualCents : db.config.ingresoQuincenalCents),
-      cuentaId: Number(db.config.cuentaPrincipalId || db.cuentas[0].id),
-      saldos: db.cuentas.map(c => ({ id: c.id, nombre: c.nombre, actualCents: c.saldoCents, nuevo: fromCents(c.saldoCents) })),
-      ahorro: fromCents(db.config.ahorroObjetivoCents || toCents(1000)),
-      ahorroDestino: db.metas.length ? 'meta_' + db.metas[0].id : 'emergencia'
-    }
-  };
-  renderWizard();
-}
-
-function finishRitualQuincena() {
-  if (!wizardState) return;
-  const d = wizardState.data;
-  const nomCents = toCents(d.nomina);
-  if (nomCents > 0) {
-    db.movimientos.unshift({
-      id: uid(), fecha: hoy(), tipo: 'ingreso', montoCents: nomCents,
-      categoria: 'Nómina / Ingresos', subcategoria: 'Quincena',
-      descripcion: 'Pago Quincenal (Ritual)', cuentaId: d.cuentaId, cuentaDestinoId: null, nota: 'ritual-quincena'
-    });
-  }
-
-  // Cuadre de cuentas si el usuario ajustó algún saldo
-  recalculateAll(db);
-  d.saldos.forEach(s => {
-    const c = db.cuentas.find(x => x.id === s.id);
-    if (!c) return;
-    const expectedBeforeNomina = s.actualCents;
-    const typedCents = toCents(s.nuevo);
-    // Solo ajustar si el usuario cambió manualmente el número respecto al saldo que tenía antes del ritual
-    if (typedCents !== expectedBeforeNomina) {
-      const diff = typedCents - c.saldoCents;
-      if (diff !== 0) {
-        db.movimientos.unshift({
-          id: uid(), fecha: hoy(), tipo: 'ajuste',
-          direccion: diff > 0 ? 'positivo' : 'negativo',
-          montoCents: Math.abs(diff), categoria: 'Otros', subcategoria: '',
-          descripcion: `Cuadre de quincena (${c.nombre})`, cuentaId: c.id, cuentaDestinoId: null, nota: 'cuadre'
-        });
-      }
-    }
-  });
-
-  // Ahorro automático (asignación interna)
-  const ahoCents = toCents(d.ahorro);
-  if (ahoCents > 0) {
-    if (d.ahorroDestino.startsWith('meta_')) {
-      const mid = Number(d.ahorroDestino.replace('meta_', ''));
-      const g = db.metas.find(x => x.id === mid);
-      if (g) g.aportaciones.unshift({ id: uid(), fecha: hoy(), montoCents: ahoCents });
-    } else {
-      db.fondoEmergencia.aportaciones.unshift({ id: uid(), fecha: hoy(), montoCents: ahoCents });
-    }
-  }
-
-  logChange(db, 'Ritual Quincena', `Nómina ${fmtCents(nomCents)} • Ahorro ${fmtCents(ahoCents)}`);
-  closeWizardModal();
-  saveDB(true);
-  render();
-  toast('Ritual de quincena completado');
-  refreshAIBriefing(false);
-}
-
 // ==================== IA PROACTIVA: BRIEFING, BARRA UNIVERSAL Y RESCATE ====================
 function buildCompactContext() {
   const s = getFinancialSummary(db, ui.periodMode);
@@ -515,6 +265,9 @@ function buildCompactContext() {
   return JSON.stringify({
     moneda: getCurrencyCode(),
     periodo: s.range.label,
+    estiloContador: db.config.estiloContador || 'equilibrado',
+    objetivoPrincipal: db.config.objetivoPrincipal || 'control',
+    fugasDeclaradas: db.config.fugasPrincipales || [],
     saludScore: hs.score,
     disponibleReal: fromCents(s.dineroDisponibleCents),
     margenDiario: fromCents(s.gastoDiarioPermitidoCents),
@@ -532,7 +285,7 @@ function buildCompactContext() {
     metas: db.metas.map(g => { const gm = getGoalMetrics(g); return { nombre: g.nombre, acumulado: fromCents(g.acumuladoCents), objetivo: fromCents(g.objetivoCents), aportePlan: fromCents(g.aportePlanCents || 0), frecuencia: g.frecuenciaPlan || 'quincenal', tasaAnual: gm.tasaEfectiva, tiempoEstimado: gm.simPlan ? gm.simPlan.resumenCorto : gm.proyeccionTexto }; }),
     rendimientos: (() => { const ys = getSavingsAccountsSummary(db); return { capitalProductivo: fromCents(ys.capitalRendCents), tasaPromedio: ys.tasaPromedio, gananciaMensualEst: fromCents(ys.mensualTotalCents), gananciaAnualEst: fromCents(ys.anualTotalCents), dineroOcioso: fromCents(ys.dineroOciosoCents) }; })(),
     recurrentes: db.recurrentes.filter(r => r.activo).map(r => ({ nombre: r.nombre, monto: fromCents(r.montoCents), frecuencia: r.frecuencia, categoria: r.categoria })),
-    deudas: db.deudas.filter(x => x.saldoPendienteCents > 0).map(x => ({ nombre: x.nombre, pendiente: fromCents(x.saldoPendienteCents), tasaAnual: x.tasaAnual, minimo: fromCents(x.pagoMinimoCents) })),
+    deudas: db.deudas.filter(x => x.saldoPendienteCents > 0).map(x => { const dm = getDebtMetrics(x); return { nombre: x.nombre, pendiente: fromCents(x.saldoPendienteCents), tasaAnual: x.tasaAnual, cuota: fromCents(dm.cuotaBase), frecuencia: x.frecuenciaPago || 'mensual', fechaLimite: x.fechaLimite || '', tiempoRestante: dm.tiempoRestanteCorto }; }),
     presupuestos: s.presupuestoItems.map(p => ({ categoria: p.categoria, gastado: fromCents(p.gastadoCents), limite: fromCents(p.limitePeriodoCents), pct: p.pct, tipo: p.tipoGasto })),
     topCategoriasMes: an.catList.slice(0, 5).map(c => ({ categoria: c.categoria, monto: fromCents(c.montoCents) })),
     gastosHormiga: { cantidad: an.hormigaCount, total: fromCents(an.hormigaTotalCents) }
@@ -1271,29 +1024,217 @@ function confirmDeleteAccount(id) {
   openConfirmModal('Eliminar cuenta', `¿Eliminar "${c?.nombre}"?`, () => { db.cuentas = db.cuentas.filter(x => x.id !== Number(id)); saveDB(); render(); });
 }
 
-function addDebtForm() {
-  const nombre = document.getElementById('dNom').value.trim(), originalCents = toCents(document.getElementById('dOri').value);
-  if (!nombre || originalCents <= 0) return;
-  const proximoPago = document.getElementById('dFec').value || nextDateForDay(15);
-  db.deudas.push({
-    id: uid(), nombre, tipo: document.getElementById('dTip').value, originalCents, saldoBaseCents: originalCents, saldoPendienteCents: originalCents,
-    tasaAnual: Number(document.getElementById('dTas').value || 0), pagoMinimoCents: toCents(document.getElementById('dMin').value),
-    diaLimite: parseDiaNum(proximoPago.slice(-2)), proximoPago, abonos: []
-  });
-  ui.openForm = null; saveDB(); render(); toast('Deuda registrada');
+function openNewDebtFromCalendar() {
+  ui.editDebtId = null;
+  ui.route = 'deudas';
+  ui.openForm = 'debt';
+  document.getElementById('pageTitle').innerText = 'Deudas y MSI';
+  renderNav(); render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function payDebtAbono(id) {
-  const d = db.deudas.find(x => x.id === Number(id)), montoCents = toCents(document.getElementById(`abonoAmt-${id}`)?.value);
-  const cuentaId = Number(document.getElementById(`abonoCta-${id}`)?.value || db.cuentas[0].id);
+function openEditDebt(id) {
+  ui.editDebtId = Number(id);
+  ui.openForm = 'debt';
+  render();
+  setTimeout(() => syncDebtFormPreview('init'), 40);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function setDebtPreset(qty, unit, freq) {
+  const qEl = document.getElementById('dPlazoQty');
+  const uEl = document.getElementById('dPlazoUnit');
+  const fEl = document.getElementById('dFreq');
+  if (qEl) qEl.value = qty;
+  if (uEl) uEl.value = unit;
+  if (fEl) fEl.value = freq;
+  syncDebtFormPreview('plazo');
+  document.getElementById('dOri')?.focus();
+}
+
+function syncDebtFormPreview(source) {
+  const totalCents = toCents(document.getElementById('dOri')?.value || 0);
+  const qtyEl = document.getElementById('dPlazoQty');
+  const unitEl = document.getElementById('dPlazoUnit');
+  const limEl = document.getElementById('dLim');
+  const freqEl = document.getElementById('dFreq');
+  const proxEl = document.getElementById('dFec');
+  const tasEl = document.getElementById('dTas');
+  const minEl = document.getElementById('dMin');
+  const box = document.getElementById('dCalcPreview');
+  if (!qtyEl || !unitEl || !limEl || !freqEl || !proxEl) return;
+
+  const today = hoy();
+  let qty = Math.max(1, parseInt(qtyEl.value, 10) || 1);
+  let unit = unitEl.value || 'meses';
+  let freq = freqEl.value || 'mensual';
+
+  if (source === 'plazo') {
+    if (unit === 'unico') {
+      freq = 'unico'; freqEl.value = 'unico';
+      if (!limEl.value || limEl.value <= today) limEl.value = addDurationToDate(today, 15, 'dias');
+      proxEl.value = limEl.value;
+    } else {
+      const calcLim = addDurationToDate(today, qty, unit);
+      limEl.value = calcLim;
+      if ((unit === 'dias' && qty <= 30) || (unit === 'semanas' && qty === 1)) {
+        freq = 'unico'; freqEl.value = 'unico'; proxEl.value = calcLim;
+      } else {
+        proxEl.value = freq === 'unico' ? calcLim : advanceDateByFrequency(today, freq);
+      }
+    }
+  } else if (source === 'fecha' && limEl.value) {
+    const diffD = Math.max(1, daysBetweenDates(today, limEl.value));
+    if (diffD <= 30) {
+      unit = 'dias'; qty = diffD; unitEl.value = 'dias'; qtyEl.value = diffD;
+      freq = 'unico'; freqEl.value = 'unico'; proxEl.value = limEl.value;
+    } else if (diffD < 60) {
+      unit = 'semanas'; qty = Math.ceil(diffD / 7); unitEl.value = 'semanas'; qtyEl.value = qty;
+      proxEl.value = freq === 'unico' ? limEl.value : advanceDateByFrequency(today, freq);
+    } else {
+      unit = 'meses'; qty = Math.max(1, Math.round(diffD / 30.4)); unitEl.value = 'meses'; qtyEl.value = qty;
+      proxEl.value = freq === 'unico' ? limEl.value : advanceDateByFrequency(today, freq);
+    }
+  } else if (source === 'freq') {
+    if (freq === 'unico') proxEl.value = limEl.value || addDurationToDate(today, 15, 'dias');
+    else proxEl.value = advanceDateByFrequency(today, freq);
+  }
+
+  const numCuotas = estimateInstallmentCount(today, limEl.value, freq, qty, unit);
+  const tasa = Number(tasEl?.value || 0);
+  const cuotaCents = calculateDebtInstallment(totalCents, tasa, numCuotas, freq);
+  if (minEl && totalCents > 0 && source !== 'init') minEl.value = fromCents(cuotaCents).toFixed(2);
+
+  if (box) {
+    if (totalCents <= 0) {
+      box.innerHTML = `Límite: <strong>${esc(limEl.value || '-')}</strong> • ${numCuotas} pago(s) (${esc(freq)}). Escribe el monto total para calcular tu cuota.`;
+    } else {
+      box.innerHTML = numCuotas === 1
+        ? `<strong>Pago único</strong> de <strong class="text-neg">${fmtCents(cuotaCents)}</strong> el <strong>${esc(limEl.value || proxEl.value)}</strong> (aparecerá solo en esa fecha de tu Calendario).`
+        : `<strong>${numCuotas} pago(s) (${esc(freq)})</strong> de <strong class="text-neg">${fmtCents(cuotaCents)}</strong> • Próximo: <strong>${esc(proxEl.value)}</strong> • Termina: <strong>${esc(limEl.value)}</strong>.`;
+    }
+  }
+}
+
+function saveDebtForm() {
+  const editId = document.getElementById('dEditId')?.value;
+  const nombre = document.getElementById('dNom').value.trim();
+  const tipo = document.getElementById('dTip').value;
+  const originalCents = toCents(document.getElementById('dOri').value);
+  const plazoCantidad = Math.max(1, parseInt(document.getElementById('dPlazoQty')?.value, 10) || 1);
+  const plazoUnidad = document.getElementById('dPlazoUnit')?.value || 'meses';
+  const frecuenciaPago = document.getElementById('dFreq')?.value || 'mensual';
+  const fechaLimite = document.getElementById('dLim')?.value || addDurationToDate(hoy(), plazoCantidad, plazoUnidad === 'unico' ? 'dias' : plazoUnidad);
+  const proximoPago = document.getElementById('dFec')?.value || (frecuenciaPago === 'unico' ? fechaLimite : advanceDateByFrequency(hoy(), frecuenciaPago));
+  const tasaAnual = Number(document.getElementById('dTas')?.value || 0);
+  let pagoMinimoCents = toCents(document.getElementById('dMin')?.value || 0);
+
+  if (!nombre || originalCents <= 0) return toast('Escribe nombre y monto total mayor a $0', true);
+  if (pagoMinimoCents <= 0) {
+    const n = estimateInstallmentCount(hoy(), fechaLimite, frecuenciaPago, plazoCantidad, plazoUnidad);
+    pagoMinimoCents = calculateDebtInstallment(originalCents, tasaAnual, n, frecuenciaPago);
+  }
+  const diaLimite = parseInt((proximoPago || fechaLimite || '2026-01-15').slice(8, 10), 10) || 15;
+
+  if (editId) {
+    const idx = db.deudas.findIndex(x => x.id === Number(editId));
+    if (idx !== -1) {
+      db.deudas[idx] = {
+        ...db.deudas[idx],
+        nombre, tipo, originalCents, saldoBaseCents: originalCents,
+        tasaAnual, pagoMinimoCents, modoPlazo: 'fecha',
+        plazoCantidad, plazoUnidad, frecuenciaPago,
+        diaLimite, proximoPago, fechaLimite
+      };
+      logChange(db, 'Deuda editada', `${nombre} • límite ${fechaLimite}`);
+      ui.editDebtId = null; ui.openForm = null; saveDB(); render();
+      return toast(`Deuda "${nombre}" actualizada y sincronizada en Calendario`);
+    }
+  }
+
+  db.deudas.push({
+    id: uid(), nombre, tipo, originalCents, saldoBaseCents: originalCents, saldoPendienteCents: originalCents,
+    tasaAnual, pagoMinimoCents, modoPlazo: 'fecha',
+    plazoCantidad, plazoUnidad, frecuenciaPago,
+    fechaInicio: hoy(), diaLimite, proximoPago, fechaLimite, abonos: []
+  });
+  logChange(db, 'Deuda nueva', `${nombre} (${fmtCents(originalCents)} • límite ${fechaLimite})`);
+  ui.openForm = null; saveDB(); render();
+  toast('Deuda registrada y agendada en tu Calendario');
+}
+
+function payDebtAbono(id, customCents = null, customAcctId = null) {
+  const d = db.deudas.find(x => x.id === Number(id));
+  const montoCents = customCents !== null ? Number(customCents) : toCents(document.getElementById(`abonoAmt-${id}`)?.value);
+  const nonCredit = db.cuentas.filter(c => c.tipo !== 'credito');
+  const defaultAcctId = Number(db.config.cuentaPrincipalId || (nonCredit[0] && nonCredit[0].id) || db.cuentas[0].id);
+  const cuentaId = customAcctId !== null ? Number(customAcctId) : Number(document.getElementById(`abonoCta-${id}`)?.value || defaultAcctId);
   if (!d || montoCents <= 0) return toast('Monto inválido', true);
   const realPay = Math.min(montoCents, d.saldoPendienteCents);
   if (realPay <= 0) return toast('Deuda ya liquidada');
   const movId = uid();
   d.abonos.unshift({ id: uid(), movId, fecha: hoy(), montoCents: realPay, cuentaId });
-  d.proximoPago = advanceDateByFrequency(d.proximoPago || hoy(), 'mensual');
+  const freq = d.frecuenciaPago || 'mensual';
+  if (freq !== 'unico') {
+    d.proximoPago = advanceDateByFrequency(d.proximoPago || hoy(), freq);
+  }
   db.movimientos.unshift({ id: movId, fecha: hoy(), tipo: d.tipo === 'tarjeta' ? 'pago_tarjeta' : 'pago_deuda', montoCents: realPay, categoria: 'Servicios', subcategoria: '', descripcion: `Abono deuda: ${d.nombre}`, cuentaId, cuentaDestinoId: null, deudaId: d.id, nota: 'abono-deuda' });
-  saveDB(); render(); toast(`Abono registrado (${fmtCents(realPay)})`);
+  lastUndoIds = [movId];
+  saveDB(); render();
+  const restante = Math.max(0, d.saldoPendienteCents);
+  toast(restante === 0 ? `¡Deuda "${d.nombre}" liquidada al 100%!` : `Abono registrado (${fmtCents(realPay)}) • Falta ${fmtCents(restante)}`, false, true);
+}
+
+function payDebtFromCalendar(debtId, montoCents) {
+  const d = db.deudas.find(x => x.id === Number(debtId));
+  if (!d) return;
+  const amt = Math.min(Number(montoCents || d.pagoMinimoCents || d.saldoPendienteCents), d.saldoPendienteCents);
+  openConfirmModal(
+    `Abonar a ${d.nombre}`,
+    `¿Registrar pago de ${fmtCents(amt)} desde tu cuenta principal (${getAccountName(db.config.cuentaPrincipalId || db.cuentas[0].id)})?`,
+    () => payDebtAbono(debtId, amt, Number(db.config.cuentaPrincipalId || db.cuentas[0].id))
+  );
+}
+
+function liquidateDebtFull(id) {
+  const d = db.deudas.find(x => x.id === Number(id));
+  if (!d || d.saldoPendienteCents <= 0) return;
+  const acctId = Number(document.getElementById(`abonoCta-${id}`)?.value || db.config.cuentaPrincipalId || db.cuentas[0].id);
+  openConfirmModal(
+    `Liquidar "${d.nombre}"`,
+    `¿Pagar el saldo restante completo de ${fmtCents(d.saldoPendienteCents)} desde ${getAccountName(acctId)}?`,
+    () => payDebtAbono(id, d.saldoPendienteCents, acctId)
+  );
+}
+
+async function runCalendarAI() {
+  const now = new Date();
+  const y = Number.isInteger(ui.calYear) ? ui.calYear : now.getFullYear();
+  const m = Number.isInteger(ui.calMonth) ? ui.calMonth : now.getMonth();
+  const evs = getCalendarEvents(db, y, m);
+  const sum = getCalendarMonthSummary(evs, db);
+  const heavyQ = sum.q1Cents >= sum.q2Cents ? `1ra quincena (${fmtCents(sum.q1Cents)})` : `2da quincena (${fmtCents(sum.q2Cents)})`;
+
+  ui.calAIResult = `En este mes tienes ${fmtCents(sum.totalPagosCents)} en pagos programados frente a ${fmtCents(sum.ingresosMesCents)} de ingresos estimados (flujo proyectado: ${fmtCents(sum.balanceProyectadoCents)}). Tu quincena más pesada es la ${heavyQ}; separa esa cantidad apenas recibas tu depósito.`;
+  render();
+
+  if (!API_URL.includes('TU_ID_AQUI') && navigator.onLine) {
+    try {
+      const calCtx = JSON.stringify({
+        mes: `${y}-${String(m + 1).padStart(2, '0')}`,
+        ingresosEsperados: fromCents(sum.ingresosMesCents),
+        totalPagos: fromCents(sum.totalPagosCents),
+        q1Pagos: fromCents(sum.q1Cents),
+        q2Pagos: fromCents(sum.q2Cents),
+        eventos: evs.filter(e => e.tipo !== 'nomina').slice(0, 20).map(e => ({ fecha: e.fecha, titulo: e.titulo, tipo: e.tipo, monto: fromCents(e.montoCents), pagado: e.realizado }))
+      });
+      const res = await apiCall('POST', { action: 'ai_chat', prompt: 'Analiza este calendario de pagos del mes en 3 puntos concretos: 1) qué días o quincena están más saturados, 2) cuánto debo apartar desde el día de cobro, y 3) si algún pago o deuda requiere atención urgente.', contexto: calCtx });
+      if (res.ok && res.respuesta) {
+        ui.calAIResult = res.respuesta + (res.modelUsed ? `\n(${res.modelUsed})` : '');
+        render();
+      }
+    } catch {}
+  }
 }
 
 function confirmDeleteDebt(id) { const d = db.deudas.find(x => x.id === Number(id)); openConfirmModal('Eliminar deuda', `¿Eliminar "${d?.nombre}"?`, () => { db.deudas = db.deudas.filter(x => x.id !== Number(id)); saveDB(); render(); }); }

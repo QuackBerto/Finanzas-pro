@@ -616,3 +616,124 @@ async function removeBackendTriggers() {
     if (out) { out.classList.remove('hidden'); out.innerText = 'Error de red: ' + err.message; }
   }
 }
+
+
+// ==================== BOT DE TELEGRAM Y NOTIFICACIONES PUSH (v6.5) ====================
+async function refreshTelegramStatusSilent() {
+  if (!navigator.onLine || API_URL.includes('TU_ID_AQUI') || (hasPin && !sessionToken)) return;
+  try {
+    const res = await apiCall('POST', { action: 'telegram_status' });
+    if (res && res.ok) {
+      ui.telegramStatus = {
+        configured: !!res.configured,
+        chatIdMasked: res.chatIdMasked || '',
+        webhookOk: !!res.webhookOk
+      };
+      if (ui.route === 'config') render();
+    }
+  } catch {}
+}
+
+async function detectTelegramChatId() {
+  const token = (document.getElementById('tgToken')?.value || '').trim();
+  const out = document.getElementById('tgDiagResult');
+  if (!token && !(ui.telegramStatus && ui.telegramStatus.configured)) {
+    return toast('Pega primero el Token que te dio @BotFather', true);
+  }
+  if (out) { out.classList.remove('hidden'); out.innerText = 'Buscando tu mensaje /start en Telegram...'; }
+  try {
+    const res = await apiCall('POST', { action: 'telegram_detect_chat', botToken: token, webAppUrl: API_URL });
+    if (res.locked) return showLock();
+    if (res.ok && res.chatId) {
+      const chatInp = document.getElementById('tgChatId');
+      if (chatInp) chatInp.value = String(res.chatId);
+      if (out) {
+        out.classList.remove('hidden');
+        out.innerText = `Chat ID detectado: ${res.chatId}${res.username ? ' (@' + res.username + ')' : ''}. Ahora pulsa "Guardar y Conectar Bot".`;
+      }
+      toast('Chat ID detectado correctamente');
+    } else {
+      const msg = res.error || 'Abre tu bot en Telegram, envía /start o "hola" y vuelve a pulsar Detectar Chat ID.';
+      if (out) { out.classList.remove('hidden'); out.innerText = msg; }
+      toast('Envía /start a tu bot primero', true);
+    }
+  } catch (err) {
+    if (out) { out.classList.remove('hidden'); out.innerText = 'Error de red: ' + err.message; }
+    toast('Error conectando con Apps Script', true);
+  }
+}
+
+async function saveAndConnectTelegram() {
+  const token = (document.getElementById('tgToken')?.value || '').trim();
+  const chatId = (document.getElementById('tgChatId')?.value || '').trim();
+  const out = document.getElementById('tgDiagResult');
+
+  db.config.telegramAlertDue = !!document.getElementById('tgAlDue')?.checked;
+  db.config.telegramAlertGmail = !!document.getElementById('tgAlGmail')?.checked;
+  db.config.telegramAlertBudget = !!document.getElementById('tgAlBudget')?.checked;
+  db.config.telegramAlertQuincena = !!document.getElementById('tgAlQuincena')?.checked;
+  db.config.telegramEnabled = true;
+
+  if (out) { out.classList.remove('hidden'); out.innerText = 'Guardando credenciales seguras y conectando webhook de Telegram...'; }
+  try {
+    saveDB(true);
+    await flushOfflineQueue(false);
+    const res = await apiCall('POST', {
+      action: 'telegram_setup',
+      botToken: token,
+      chatId: chatId,
+      webAppUrl: API_URL
+    });
+    if (res.locked) return showLock();
+    if (res.ok) {
+      ui.telegramStatus = { configured: true, chatIdMasked: res.chatIdMasked || chatId, webhookOk: !!res.webhookOk };
+      if (out) {
+        out.classList.remove('hidden');
+        out.innerText = res.mensaje || 'Bot de Telegram conectado y mensaje de bienvenida enviado.';
+      }
+      const tkEl = document.getElementById('tgToken');
+      if (tkEl) tkEl.value = '';
+      logChange(db, 'Telegram', 'Bot de Telegram conectado con notificaciones activas');
+      saveDB();
+      render();
+      toast('Bot de Telegram conectado');
+    } else {
+      if (out) { out.classList.remove('hidden'); out.innerText = 'Error Telegram: ' + (res.error || 'Revisa tu Token y Chat ID.'); }
+      toast('No se pudo conectar Telegram', true);
+    }
+  } catch (err) {
+    if (out) { out.classList.remove('hidden'); out.innerText = 'Error de red: ' + err.message; }
+    toast('Error conectando con Apps Script', true);
+  }
+}
+
+async function sendTelegramTest(mode = 'ping') {
+  const out = document.getElementById('tgDiagResult');
+  if (out) { out.classList.remove('hidden'); out.innerText = mode === 'daily' ? 'Enviando simulación de alerta 9:00 AM a Telegram...' : 'Enviando mensaje de prueba a Telegram...'; }
+  try {
+    if (getSyncQueue().length > 0) await flushOfflineQueue(false);
+    const res = await apiCall('POST', { action: mode === 'daily' ? 'telegram_test_daily' : 'telegram_test' });
+    if (res.locked) return showLock();
+    if (res.ok) {
+      if (out) { out.classList.remove('hidden'); out.innerText = res.mensaje || 'Mensaje enviado a tu Telegram.'; }
+      toast('Notificación enviada a Telegram');
+    } else {
+      if (out) { out.classList.remove('hidden'); out.innerText = 'Error: ' + (res.error || 'Configura primero tu bot de Telegram.'); }
+      toast('Error enviando a Telegram', true);
+    }
+  } catch (err) {
+    if (out) { out.classList.remove('hidden'); out.innerText = 'Error de red: ' + err.message; }
+    toast('Error de red', true);
+  }
+}
+
+async function disconnectTelegram() {
+  openConfirmModal('Desconectar Telegram', 'Se borrará el Token y Chat ID del servidor y se pausarán las notificaciones de Telegram. ¿Continuar?', async () => {
+    db.config.telegramEnabled = false;
+    ui.telegramStatus = { configured: false, chatIdMasked: '', webhookOk: false };
+    saveDB(true);
+    try { await apiCall('POST', { action: 'telegram_disconnect' }); } catch {}
+    render();
+    toast('Bot de Telegram desconectado');
+  });
+}

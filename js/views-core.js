@@ -70,7 +70,8 @@ function renderInicio() {
   const hs = getFinancialHealthScore(db);
   const ys = getSavingsAccountsSummary(db);
   const ultimos = db.movimientos.slice(0, 6);
-  const proximos = getCalendarEvents(db).filter(e => !e.realizado && e.tipo !== 'nomina' && e.fecha >= hoy()).slice(0, 5);
+  const radarPagos = getUpcomingPaymentsRadar(db, 14);
+  const proximos = radarPagos.slice(0, 5);
   const topMetas = db.metas.slice(0, 3);
   const isNegDisp = s.dineroDisponibleCents < 0;
 
@@ -188,11 +189,9 @@ function renderInicio() {
         <button onclick="openRitualQuincena()" class="tap fp-btn-pos px-4 py-2.5 flex items-center gap-1.5">
           <i class="fa-solid fa-calendar-check"></i><span>Ritual Quincena</span>
         </button>
-        ${!db.config.onboardingCompleted ? `
-          <button onclick="openOnboardingWizard()" class="tap fp-btn-ghost px-4 py-2.5 text-vio flex items-center gap-1.5">
-            <i class="fa-solid fa-wand-magic-sparkles"></i><span>Armar app</span>
-          </button>
-        ` : ''}
+        <button onclick="openOnboardingWizard()" class="tap fp-btn-ghost px-4 py-2.5 text-vio flex items-center gap-1.5" title="Entrevista profunda para armar o recalibrar tus finanzas">
+          <i class="fa-solid fa-clipboard-question"></i><span>${db.config.onboardingCompleted ? 'Recalibrar Perfil' : 'Entrevista Inicial IA'}</span>
+        </button>
       </div>
     </div>
 
@@ -232,6 +231,55 @@ function renderInicio() {
           <span class="font-bold text-[11px]">Agregar tarjeta</span>
         </button>
       </div>
+    </div>
+
+    <!-- 3.5 RADAR DE PAGOS (PRÓXIMOS 14 DÍAS — PROTAGONISMO AL CALENDARIO) -->
+    <div class="space-y-2 text-xs">
+      <div class="flex justify-between items-center px-0.5">
+        <button onclick="navigate('calendario')" class="font-extrabold uppercase text-[11px] tracking-wide text-muted hover:text-vio flex items-center gap-1.5">
+          <i class="fa-regular fa-calendar-days text-vio"></i><span>Radar de Pagos — Próximos 14 días (${radarPagos.length})</span>
+        </button>
+        <div class="flex gap-2.5">
+          <button onclick="ui.route='calendario';ui.openForm='cal';render()" class="text-pos font-bold">+ Agendar</button>
+          <button onclick="navigate('calendario')" class="text-vio font-bold">Abrir calendario →</button>
+        </div>
+      </div>
+      ${radarPagos.length ? `
+        <div class="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+          ${radarPagos.slice(0, 8).map(ev => {
+            const diffD = daysBetweenDates(hoy(), ev.fecha);
+            const isOverdue = diffD < 0;
+            const isUrgent = diffD >= 0 && diffD <= 2;
+            const badge = isOverdue ? `<span class="px-1.5 py-0.5 rounded bg-neg-soft text-neg text-[9px] font-extrabold">Vencido ${Math.abs(diffD)}d</span>`
+              : diffD === 0 ? `<span class="px-1.5 py-0.5 rounded bg-warn-soft text-warn text-[9px] font-extrabold">HOY</span>`
+              : diffD === 1 ? `<span class="px-1.5 py-0.5 rounded bg-warn-soft text-warn text-[9px] font-extrabold">Mañana</span>`
+              : `<span class="px-1.5 py-0.5 rounded fp-soft text-muted text-[9px] font-bold">En ${diffD}d</span>`;
+            const borderCol = isOverdue ? 'var(--red)' : isUrgent ? 'var(--amber)' : ev.tipo === 'deuda' ? 'var(--red)' : ev.tipo === 'suscripcion' ? 'var(--accent)' : 'var(--green)';
+            let quickBtn = '';
+            if (ev.id.startsWith('rec_')) quickBtn = `<button onclick="event.stopPropagation();payRecurring(${ev.refId})" class="tap px-2 py-1 rounded-lg fp-btn-pos text-[10px]">Pagar</button>`;
+            else if (ev.id.startsWith('deuda_')) quickBtn = `<button onclick="event.stopPropagation();payDebtFromCalendar(${ev.refId}, ${ev.montoCents})" class="tap px-2 py-1 rounded-lg bg-neg-soft text-neg font-bold text-[10px]">Abonar</button>`;
+            else if (ev.id.startsWith('tc_') && !ev.id.startsWith('tc_corte_')) quickBtn = `<button onclick="event.stopPropagation();openQuickTransferFromAcct(${ev.refId})" class="tap px-2 py-1 rounded-lg bg-vio-soft text-vio font-bold text-[10px]">Pagar TC</button>`;
+            return `
+              <div onclick="navigate('calendario')" class="fp-card p-3 min-w-[185px] max-w-[215px] shrink-0 cursor-pointer tap space-y-2 border-l-4" style="border-left-color:${borderCol};">
+                <div class="flex justify-between items-center gap-1">
+                  <span class="text-[10px] text-muted font-bold">${esc(ev.fecha)}</span>
+                  ${badge}
+                </div>
+                <p class="font-extrabold text-xs truncate">${esc(ev.titulo)}</p>
+                <div class="flex justify-between items-center gap-2 pt-0.5">
+                  <strong class="text-sm font-black tabular-nums">${ev.montoCents > 0 ? fmtCents(ev.montoCents) : 'Aviso'}</strong>
+                  ${quickBtn}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : `
+        <div class="fp-card p-3.5 flex justify-between items-center gap-2 text-muted">
+          <span>Sin cobros ni vencimientos en los próximos 14 días.</span>
+          <button onclick="ui.route='calendario';ui.openForm='cal';render()" class="tap px-3 py-1 rounded-lg bg-vio-soft text-vio font-bold text-[11px]">+ Agendar Netflix / pago</button>
+        </div>
+      `}
     </div>
 
     <!-- 4. ACCESOS DIRECTOS (NADA ESCONDIDO — TODO A 1 CLIC) -->
@@ -985,13 +1033,13 @@ function renderCalendario() {
   const todayStr = hoy();
 
   const allEvents = getCalendarEvents(db, y, m);
-  const sum = getCalendarMonthSummary(allEvents);
+  const sum = getCalendarMonthSummary(allEvents, db);
 
-  // Filtrar eventos visibles en cuadrícula y agenda
   const events = allEvents.filter(e => {
     if (ui.calFilter === 'pendientes') return !e.realizado && e.tipo !== 'nomina' && e.tipo !== 'corte_tc';
+    if (ui.calFilter === 'deudas') return e.tipo === 'deuda' || e.tipo === 'tarjeta' || e.tipo === 'corte_tc';
     if (ui.calFilter === 'subs') return e.tipo === 'suscripcion';
-    if (ui.calFilter === 'servicios') return e.tipo === 'servicio' || e.tipo === 'tarjeta' || e.tipo === 'corte_tc' || e.tipo === 'deuda';
+    if (ui.calFilter === 'servicios') return e.tipo === 'servicio';
     return true;
   });
 
@@ -1013,17 +1061,18 @@ function renderCalendario() {
   };
 
   let cells = '';
-  for (let i = 0; i < firstDow; i++) cells += '<div class="min-h-[68px] sm:min-h-[82px]"></div>';
+  for (let i = 0; i < firstDow; i++) cells += '<div class="min-h-[72px] sm:min-h-[86px]"></div>';
   for (let d = 1; d <= daysInMonth; d++) {
     const dateStr = `${ym}-${String(d).padStart(2, '0')}`;
     const evs = byDay[d] || [];
     const isToday = dateStr === todayStr;
     const isSel = ui.calSelectedDate === dateStr;
+    const hasOverdue = evs.some(e => !e.realizado && e.tipo !== 'nomina' && e.tipo !== 'corte_tc' && dateStr < todayStr);
     const dayPayCents = evs.filter(e => e.tipo !== 'nomina' && e.tipo !== 'corte_tc').reduce((a, b) => a + Number(b.montoCents || 0), 0);
     cells += `
-      <button type="button" onclick="selectCalendarDay('${dateStr}')" class="tap text-left p-1.5 rounded-xl fp-soft min-h-[68px] sm:min-h-[84px] flex flex-col justify-between transition-all ${isSel ? 'ring-2 ring-[#10B981] bg-pos-soft' : isToday ? 'ring-2 ring-[#6366F1]' : 'hover:border-[#6366F1]'}">
+      <button type="button" onclick="selectCalendarDay('${dateStr}')" class="tap text-left p-1.5 rounded-xl fp-soft min-h-[72px] sm:min-h-[88px] flex flex-col justify-between transition-all ${isSel ? 'ring-2 ring-[#10B981] bg-pos-soft' : isToday ? 'ring-2 ring-[#6366F1]' : hasOverdue ? 'ring-1 ring-[#F43F5E]' : 'hover:border-[#6366F1]'}">
         <div class="w-full flex justify-between items-center gap-0.5">
-          <span class="text-[11px] font-extrabold ${isSel ? 'text-pos' : isToday ? 'text-vio' : 'text-muted'}">${d}</span>
+          <span class="text-[11px] font-extrabold ${isSel ? 'text-pos' : isToday ? 'text-vio' : hasOverdue ? 'text-neg' : 'text-muted'}">${d}</span>
           ${dayPayCents > 0 ? `<span class="hidden sm:inline text-[9px] font-bold tabular-nums text-neg">-${fmtCents(dayPayCents, false)}</span>` : ''}
         </div>
         <div class="w-full space-y-0.5 mt-1 overflow-hidden">
@@ -1038,7 +1087,6 @@ function renderCalendario() {
     `;
   }
 
-  // Lista derecha: si hay un día seleccionado muestra ese día; si no, toda la agenda del mes
   const selDate = (ui.calSelectedDate && ui.calSelectedDate.startsWith(ym)) ? ui.calSelectedDate : null;
   const listEvents = selDate ? events.filter(e => e.fecha === selDate) : events;
   const selLabel = selDate
@@ -1046,7 +1094,7 @@ function renderCalendario() {
     : `Agenda de ${viewDate.toLocaleDateString('es-MX', { month: 'long' })}`;
 
   const renderEventRow = (e) => {
-    const diffD = Math.round((new Date(e.fecha + 'T12:00:00') - new Date(todayStr + 'T12:00:00')) / 86400000);
+    const diffD = daysBetweenDates(todayStr, e.fecha);
     let statusPill = '';
     if (e.realizado) statusPill = '<span class="px-1.5 py-0.5 rounded bg-pos-soft text-pos text-[9px] font-extrabold">Pagado ✔</span>';
     else if (e.tipo === 'nomina') statusPill = '<span class="px-1.5 py-0.5 rounded bg-pos-soft text-pos text-[9px] font-extrabold">Ingreso</span>';
@@ -1069,7 +1117,9 @@ function renderCalendario() {
     } else if (e.id.startsWith('tc_') && !e.id.startsWith('tc_corte_')) {
       actionBtn = `<button onclick="openQuickTransferFromAcct(${e.refId})" class="tap px-2.5 py-1 rounded-lg bg-vio-soft text-vio text-[10px] font-bold">Pagar TC</button>`;
     } else if (e.id.startsWith('deuda_')) {
-      actionBtn = `<button onclick="navigate('deudas')" class="tap px-2.5 py-1 rounded-lg bg-neg-soft text-neg text-[10px] font-bold">Abonar</button>`;
+      actionBtn = e.realizado
+        ? `<span class="px-2 py-1 rounded-lg fp-soft text-pos text-[10px] font-bold">Abonado</span>`
+        : `<button onclick="payDebtFromCalendar(${e.refId}, ${e.montoCents})" class="tap px-2.5 py-1 rounded-lg bg-neg-soft text-neg text-[10px] font-extrabold">Abonar</button>`;
     } else if (e.id.startsWith('cal_')) {
       actionBtn = `
         <button onclick="toggleManualCalEventPaid(${e.refId})" class="tap px-2 py-1 rounded-lg ${e.realizado ? 'bg-pos-soft text-pos' : 'fp-soft text-muted'} text-[10px] font-bold" title="Marcar pagado">${e.realizado ? '✔' : 'Pagar'}</button>
@@ -1111,39 +1161,50 @@ function renderCalendario() {
   ];
 
   return `
-    <!-- RESUMEN DE CARGA DEL MES (QUINCENA 1 VS QUINCENA 2) -->
+    <!-- 1. FLUJO PROYECTADO DEL MES Y COBERTURA POR QUINCENA -->
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
       <div class="fp-card p-3.5">
-        <span class="text-[10px] uppercase text-muted font-bold block">Total Pagos del Mes</span>
-        <strong class="text-lg font-black tabular-nums">${fmtCents(sum.totalPagosCents)}</strong>
-        <span class="block text-[10px] text-muted">Pendiente: <strong class="text-neg">${fmtCents(sum.pendienteCents, false)}</strong></span>
+        <span class="text-[10px] uppercase text-muted font-bold block">Flujo del Mes (Est.)</span>
+        <strong class="text-lg font-black tabular-nums ${sum.balanceProyectadoCents < 0 ? 'text-neg' : 'text-pos'}">${sum.balanceProyectadoCents >= 0 ? '+' : ''}${fmtCents(sum.balanceProyectadoCents, false)}</strong>
+        <span class="block text-[10px] text-muted">Ing: ${fmtCents(sum.ingresosMesCents, false)} • Pagos: ${fmtCents(sum.totalPagosCents, false)}</span>
       </div>
-      <div class="fp-card p-3.5 border-l-4" style="border-left-color: var(--accent);">
+      <div class="fp-card p-3.5 border-l-4" style="border-left-color: ${sum.q1BalanceCents < 0 ? 'var(--red)' : 'var(--accent)'};">
         <span class="text-[10px] uppercase text-muted font-bold block">1ra Quincena (1–15)</span>
         <strong class="text-lg font-black text-vio tabular-nums">${fmtCents(sum.q1Cents)}</strong>
-        <span class="block text-[10px] text-muted">${sum.q1Count} pago(s)</span>
+        <span class="block text-[10px] ${sum.q1BalanceCents < 0 ? 'text-neg font-bold' : 'text-muted'}">${sum.q1Count} pago(s) • Libre: ${fmtCents(sum.q1BalanceCents, false)}</span>
       </div>
-      <div class="fp-card p-3.5 border-l-4" style="border-left-color: var(--amber);">
+      <div class="fp-card p-3.5 border-l-4" style="border-left-color: ${sum.q2BalanceCents < 0 ? 'var(--red)' : 'var(--amber)'};">
         <span class="text-[10px] uppercase text-muted font-bold block">2da Quincena (16–fin)</span>
         <strong class="text-lg font-black text-warn tabular-nums">${fmtCents(sum.q2Cents)}</strong>
-        <span class="block text-[10px] text-muted">${sum.q2Count} pago(s)</span>
+        <span class="block text-[10px] ${sum.q2BalanceCents < 0 ? 'text-neg font-bold' : 'text-muted'}">${sum.q2Count} pago(s) • Libre: ${fmtCents(sum.q2BalanceCents, false)}</span>
       </div>
       <div class="fp-card p-3.5">
-        <span class="text-[10px] uppercase text-muted font-bold block">Suscripciones</span>
-        <strong class="text-lg font-black text-pos tabular-nums">${fmtCents(sum.subsCents)}</strong>
-        <span class="block text-[10px] text-muted">${sum.subsCount} activa(s) este mes</span>
+        <span class="text-[10px] uppercase text-muted font-bold block">Deudas + Suscripciones</span>
+        <strong class="text-lg font-black text-neg tabular-nums">${fmtCents(sum.deudasCents + sum.subsCents, false)}</strong>
+        <span class="block text-[10px] text-muted">${sum.vencidosCount > 0 ? `<strong class="text-neg">${sum.vencidosCount} vencido(s)</strong>` : sum.urgentesCount > 0 ? `<strong class="text-warn">${sum.urgentesCount} en 5 días</strong>` : `${sum.deudasCount} deuda(s) • ${sum.subsCount} sub(s)`}</span>
       </div>
     </div>
 
-    <!-- FORMULARIO RÁPIDO CON PLANTILLAS (NETFLIX, SPOTIFY, LUZ, ETC.) -->
+    <!-- 2. FILTROS Y ACCIONES DIRECTAS -->
     <div class="flex flex-wrap justify-between items-center gap-2 text-xs">
       <div class="flex flex-wrap gap-1.5">
-        ${[['all', 'Todo'], ['pendientes', 'Por pagar'], ['subs', 'Suscripciones'], ['servicios', 'Servicios y TC']].map(([k, lb]) => `
+        ${[['all', 'Todo'], ['pendientes', 'Por pagar'], ['deudas', 'Deudas y TC'], ['subs', 'Suscripciones'], ['servicios', 'Servicios']].map(([k, lb]) => `
           <button onclick="ui.calFilter='${k}';render()" class="fp-pill tap ${ui.calFilter === k ? 'active' : ''}">${lb}</button>
         `).join('')}
       </div>
-      <button onclick="toggleForm('cal')" class="tap fp-btn-primary px-3.5 py-2">${ui.openForm === 'cal' ? 'Cerrar' : '+ Agregar pago / suscripción'}</button>
+      <div class="flex flex-wrap gap-1.5">
+        <button onclick="runCalendarAI()" class="tap px-3 py-2 rounded-xl bg-vio-soft text-vio font-bold"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Analizar Mes IA</button>
+        <button onclick="openNewDebtFromCalendar()" class="tap px-3 py-2 rounded-xl bg-neg-soft text-neg font-bold">+ Deuda / Plazo</button>
+        <button onclick="toggleForm('cal')" class="tap fp-btn-primary px-3.5 py-2">${ui.openForm === 'cal' ? 'Cerrar' : '+ Pago / Suscripción'}</button>
+      </div>
     </div>
+
+    ${ui.calAIResult ? `
+      <div class="fp-card p-4 space-y-1.5 text-xs border-l-4" style="border-left-color: var(--accent);">
+        <div class="flex justify-between items-center"><strong class="text-vio"><i class="fa-solid fa-wand-magic-sparkles mr-1.5"></i>Análisis del Calendario (${viewDate.toLocaleDateString('es-MX', { month: 'long' })})</strong><button onclick="ui.calAIResult=null;render()" class="text-muted">✕</button></div>
+        <p class="leading-relaxed">${esc(ui.calAIResult).replace(/\n/g, '<br>')}</p>
+      </div>
+    ` : ''}
 
     ${ui.openForm === 'cal' ? `
       <form onsubmit="event.preventDefault();addCalendarItemUnified()" class="fp-card p-4 space-y-3 text-xs sheet-in border-l-4" style="border-left-color: var(--accent);">
@@ -1170,7 +1231,7 @@ function renderCalendario() {
       </form>
     ` : ''}
 
-    <!-- CUADRÍCULA INTERACTIVA + DETALLE DEL DÍA / MES -->
+    <!-- 3. CUADRÍCULA INTERACTIVA + AGENDA DETALLADA -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
       <div class="fp-card p-4 space-y-3 lg:col-span-7">
         <div class="flex flex-wrap justify-between items-center gap-2">
@@ -1189,7 +1250,7 @@ function renderCalendario() {
         </div>
         <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-muted"><span>Dom</span><span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span></div>
         <div class="grid grid-cols-7 gap-1">${cells}</div>
-        <p class="text-[10px] text-muted">Toca cualquier día del calendario para ver sus cobros o agendar un pago en esa fecha.</p>
+        <p class="text-[10px] text-muted">Toca cualquier día para ver sus vencimientos o agendar un cobro/deuda en esa fecha exacta.</p>
       </div>
 
       <div class="fp-card p-4 space-y-3 lg:col-span-5 flex flex-col">
@@ -1197,11 +1258,11 @@ function renderCalendario() {
           <h4 class="font-extrabold text-sm capitalize">${esc(selLabel)} <span class="text-xs font-normal text-muted">(${listEvents.length})</span></h4>
           ${selDate ? `<button onclick="ui.calSelectedDate=null;render()" class="tap px-2.5 py-1 rounded-lg fp-soft text-vio text-[10px] font-bold">Ver todo el mes</button>` : ''}
         </div>
-        <div class="fp-divider max-h-[420px] overflow-y-auto flex-1">
+        <div class="fp-divider max-h-[440px] overflow-y-auto flex-1">
           ${listEvents.length ? listEvents.map(renderEventRow).join('') : `
             <div class="py-10 text-center space-y-2">
               <p class="text-muted">${selDate ? 'No tienes pagos programados este día.' : 'No hay pagos agendados en este mes.'}</p>
-              <button onclick="ui.openForm='cal';render()" class="tap px-3 py-1.5 rounded-lg bg-vio-soft text-vio font-bold">+ Agregar Netflix / pago aquí</button>
+              <button onclick="ui.openForm='cal';render()" class="tap px-3 py-1.5 rounded-lg bg-vio-soft text-vio font-bold">+ Agendar pago aquí</button>
             </div>
           `}
         </div>
@@ -1209,4 +1270,3 @@ function renderCalendario() {
     </div>
   `;
 }
-

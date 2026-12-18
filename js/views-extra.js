@@ -122,7 +122,8 @@ const fijosCents = s.presupuestoItems.filter(p => p.tipoGasto === 'fijo').reduce
         <button onclick="ui.presTab='plan';render()" class="fp-pill tap ${ui.presTab !== 'categorias' ? 'active' : ''}">Plan Quincenal / Mensual</button>
         <button onclick="ui.presTab='categorias';render()" class="fp-pill tap ${ui.presTab === 'categorias' ? 'active' : ''}">Límites por Categoría</button>
       </div>
-      <div class="flex gap-1.5 text-xs">
+      <div class="flex flex-wrap gap-1.5 text-xs">
+        <button onclick="openOnboardingWizard()" class="tap px-3 py-1.5 rounded-xl bg-vio-soft text-vio font-bold"><i class="fa-solid fa-clipboard-question mr-1"></i>Entrevista IA</button>
         <button onclick="navigate('tarjetas')" class="tap fp-btn-ghost px-3 py-1.5 text-pos"><i class="fa-solid fa-wallet mr-1"></i>Mis Tarjetas</button>
         <button onclick="navigate('deudas')" class="tap fp-btn-ghost px-3 py-1.5 text-neg"><i class="fa-solid fa-file-invoice-dollar mr-1"></i>Deudas</button>
       </div>
@@ -137,15 +138,39 @@ function renderDeudas() {
   const simAv = simulateDebtPlan(db.deudas, extraCents, 'avalancha');
   const simBn = simulateDebtPlan(db.deudas, extraCents, 'bola_nieve');
   const activePlan = ui.debtMethod === 'bola_nieve' ? simBn : simAv;
+  const editDebt = ui.editDebtId ? db.deudas.find(x => x.id === Number(ui.editDebtId)) : null;
+
+  const activeDebts = db.deudas.filter(d => d.saldoPendienteCents > 0);
+  const totalPendCents = activeDebts.reduce((a, d) => a + Number(d.saldoPendienteCents || 0), 0);
+  const totalMesEquivCents = activeDebts.reduce((a, d) => a + getDebtMetrics(d).equivalenteMensualCents, 0);
+  const proxVence = activeDebts
+    .map(d => ({ d, dm: getDebtMetrics(d) }))
+    .filter(x => x.dm.diasProxPago !== null)
+    .sort((a, b) => a.dm.diasProxPago - b.dm.diasProxPago)[0];
+
+  const defaultProx = editDebt ? (editDebt.proximoPago || hoy()) : (ui.calSelectedDate || addDurationToDate(hoy(), 1, 'meses'));
+  const defaultLim = editDebt ? (editDebt.fechaLimite || '') : addDurationToDate(hoy(), 3, 'meses');
+  const defaultUnit = editDebt ? (editDebt.plazoUnidad || 'meses') : 'meses';
+  const defaultQty = editDebt ? (editDebt.plazoCantidad || 3) : 3;
+  const defaultFreq = editDebt ? (editDebt.frecuenciaPago || 'mensual') : 'mensual';
 
   return `
+    <!-- KPIs DE DEUDAS -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">Total Pendiente</span><strong class="text-lg font-black text-neg tabular-nums">${fmtCents(totalPendCents)}</strong><span class="block text-[10px] text-muted">${activeDebts.length} activa(s)</span></div>
+      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">Carga Mensual Est.</span><strong class="text-lg font-black tabular-nums">${fmtCents(totalMesEquivCents)}</strong><span class="block text-[10px] text-muted">cuotas combinadas</span></div>
+      <div class="fp-card p-3.5"><span class="text-[10px] uppercase text-muted font-bold block">Liquidación Estimada</span><strong class="text-lg font-black text-vio">${esc(activePlan.textoPlazo || '0 días')}</strong><span class="block text-[10px] text-muted">${ui.debtMethod === 'bola_nieve' ? 'Bola de Nieve' : 'Avalancha'}</span></div>
+      <div onclick="navigate('calendario')" class="fp-card p-3.5 cursor-pointer tap"><span class="text-[10px] uppercase text-muted font-bold block">Próximo Vencimiento</span><strong class="text-sm font-black ${proxVence && proxVence.dm.diasProxPago <= 3 ? 'text-neg' : 'text-pos'} truncate block mt-0.5">${proxVence ? esc(proxVence.d.nombre) : 'Al día'}</strong><span class="block text-[10px] text-muted">${proxVence ? (proxVence.dm.diasProxPago <= 0 ? 'HOY / Vencida' : 'En ' + proxVence.dm.diasProxPago + ' día(s)') : 'Sin fechas próximas'}</span></div>
+    </div>
+
     <div class="flex flex-wrap justify-between items-center gap-2 text-xs">
-      <span class="text-muted">Estrategia y seguimiento de liquidación</span>
-      <div class="flex gap-1.5">
-        ${db.deudas.some(d => d.saldoPendienteCents > 0) ? `<button onclick="runDebtStrategyAI()" class="tap px-3 py-2 rounded-xl bg-vio-soft text-vio font-bold"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Plan IA</button>` : ''}
-        <button onclick="toggleForm('debt')" class="tap fp-btn-neg px-3.5 py-2">${ui.openForm === 'debt' ? 'Cerrar' : '+ Nueva Deuda'}</button>
+      <span class="text-muted">Registra deudas a días, semanas, meses, MSI o fecha límite exacta; se agendan solas en tu Calendario.</span>
+      <div class="flex flex-wrap gap-1.5">
+        ${activeDebts.length ? `<button onclick="runDebtStrategyAI()" class="tap px-3 py-2 rounded-xl bg-vio-soft text-vio font-bold"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Plan IA</button>` : ''}
+        <button onclick="ui.editDebtId=null;toggleForm('debt')" class="tap fp-btn-neg px-3.5 py-2">${ui.openForm === 'debt' ? 'Cerrar' : '+ Nueva Deuda'}</button>
       </div>
     </div>
+
     ${ui.debtAIResult ? `
       <div class="fp-card p-4 space-y-1.5 text-xs border-l-4" style="border-left-color: var(--accent);">
         <div class="flex justify-between items-center"><strong class="text-vio"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Estrategia de Liquidación IA</strong><button onclick="ui.debtAIResult=null;render()" class="text-muted">✕</button></div>
@@ -154,25 +179,78 @@ function renderDeudas() {
     ` : ''}
 
     ${ui.openForm === 'debt' ? `
-      <form onsubmit="event.preventDefault();addDebtForm()" class="fp-card p-4 space-y-2.5 text-xs sheet-in">
-        <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
-          <input id="dNom" type="text" placeholder="Nombre (ej. Préstamo, MSI)" required class="fp-input sm:col-span-2 px-3 py-2">
-          <select id="dTip" class="fp-input px-2 py-2">${Object.entries(DEBT_TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-          <input id="dOri" type="number" step="0.01" placeholder="$ Monto total" required class="fp-input px-3 py-2">
-          <input id="dTas" type="number" step="0.1" placeholder="% Tasa anual" value="0" class="fp-input px-3 py-2">
-          <input id="dMin" type="number" step="0.01" placeholder="$ Pago mínimo" required class="fp-input px-3 py-2">
+      <form onsubmit="event.preventDefault();saveDebtForm()" class="fp-card p-4 space-y-3 text-xs sheet-in border-l-4" style="border-left-color: var(--red);">
+        <div class="flex justify-between items-center">
+          <h4 class="font-extrabold text-sm">${editDebt ? 'Editar Deuda: ' + esc(editDebt.nombre) : 'Registrar Deuda con Plazo o Fecha Límite'}</h4>
+          <button type="button" onclick="ui.editDebtId=null;ui.openForm=null;render()" class="text-muted">✕</button>
         </div>
-        <div class="flex justify-between items-center gap-2">
-          <input id="dFec" type="date" value="${nextDateForDay(15)}" class="fp-input px-2.5 py-1.5">
-          <button type="submit" class="tap fp-btn-neg px-4 py-2">Guardar Deuda</button>
+        <input type="hidden" id="dEditId" value="${editDebt ? editDebt.id : ''}">
+
+        <!-- PRESETS RÁPIDOS DE PLAZO -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[10px] uppercase font-bold text-muted mr-1">Plazo rápido:</span>
+          ${[['Pago único', 1, 'unico', 'unico'], ['7 días', 7, 'dias', 'unico'], ['15 días', 15, 'dias', 'unico'], ['1 mes', 1, 'meses', 'unico'], ['3 meses', 3, 'meses', 'mensual'], ['6 meses', 6, 'meses', 'mensual'], ['12 meses', 12, 'meses', 'mensual']].map(([lb, q, u, f]) => `
+            <button type="button" onclick="setDebtPreset(${q},'${u}','${f}')" class="tap px-2.5 py-1 rounded-lg fp-soft text-[11px] font-bold hover:text-neg">${lb}</button>
+          `).join('')}
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div class="col-span-2"><label class="text-[10px] text-muted block mb-1">Nombre / Acreedor</label><input id="dNom" type="text" value="${editDebt ? esc(editDebt.nombre) : ''}" placeholder="Ej. Préstamo amigo, Mercado Libre, MSI Tenis" required class="fp-input w-full px-3 py-2"></div>
+          <div><label class="text-[10px] text-muted block mb-1">Tipo</label><select id="dTip" class="fp-input w-full px-2 py-2">${Object.entries(DEBT_TYPES).map(([k, v]) => `<option value="${k}" ${(editDebt?.tipo || 'prestamo') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+          <div><label class="text-[10px] text-muted block mb-1">Monto total ($)</label><input id="dOri" type="number" step="0.01" value="${editDebt ? fromCents(editDebt.originalCents) : ''}" oninput="syncDebtFormPreview('amount')" placeholder="3000" required class="fp-input w-full px-3 py-2 font-black tabular-nums"></div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div>
+            <label class="text-[10px] text-muted block mb-1">Plazo (cantidad)</label>
+            <input id="dPlazoQty" type="number" min="1" max="120" value="${defaultQty}" oninput="syncDebtFormPreview('plazo')" class="fp-input w-full px-2.5 py-2 font-bold tabular-nums">
+          </div>
+          <div>
+            <label class="text-[10px] text-muted block mb-1">Unidad plazo</label>
+            <select id="dPlazoUnit" onchange="syncDebtFormPreview('plazo')" class="fp-input w-full px-2 py-2">
+              <option value="dias" ${defaultUnit === 'dias' ? 'selected' : ''}>Días</option>
+              <option value="semanas" ${defaultUnit === 'semanas' ? 'selected' : ''}>Semanas</option>
+              <option value="meses" ${defaultUnit === 'meses' ? 'selected' : ''}>Meses</option>
+              <option value="unico" ${defaultUnit === 'unico' ? 'selected' : ''}>Pago único</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[10px] text-muted block mb-1">Fecha límite final</label>
+            <input id="dLim" type="date" value="${esc(defaultLim)}" onchange="syncDebtFormPreview('fecha')" class="fp-input w-full px-2 py-2">
+          </div>
+          <div>
+            <label class="text-[10px] text-muted block mb-1">Frecuencia de pago</label>
+            <select id="dFreq" onchange="syncDebtFormPreview('freq')" class="fp-input w-full px-2 py-2">
+              <option value="unico" ${defaultFreq === 'unico' ? 'selected' : ''}>Pago único</option>
+              <option value="semanal" ${defaultFreq === 'semanal' ? 'selected' : ''}>Semanal</option>
+              <option value="quincenal" ${defaultFreq === 'quincenal' ? 'selected' : ''}>Quincenal</option>
+              <option value="mensual" ${defaultFreq === 'mensual' ? 'selected' : ''}>Mensual</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[10px] text-muted block mb-1">Próximo pago</label>
+            <input id="dFec" type="date" value="${esc(defaultProx)}" onchange="syncDebtFormPreview('prox')" class="fp-input w-full px-2 py-2">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <div><label class="text-[10px] text-muted block mb-1">Tasa anual % (0 si MSI o sin interés)</label><input id="dTas" type="number" step="0.1" value="${editDebt ? Number(editDebt.tasaAnual || 0) : 0}" oninput="syncDebtFormPreview('rate')" class="fp-input w-full px-3 py-2 tabular-nums"></div>
+          <div><label class="text-[10px] text-muted block mb-1">Cuota por pago ($) — auto-calculada</label><input id="dMin" type="number" step="0.01" value="${editDebt ? fromCents(editDebt.pagoMinimoCents) : ''}" placeholder="Auto" required class="fp-input w-full px-3 py-2 font-black tabular-nums"></div>
+          <div class="col-span-2 sm:col-span-1 flex items-end">
+            <button type="submit" class="tap fp-btn-neg w-full py-2.5">${editDebt ? 'Guardar Cambios' : 'Guardar Deuda'}</button>
+          </div>
+        </div>
+
+        <div id="dCalcPreview" class="fp-soft p-2.5 text-[11px] text-muted">
+          Escribe el monto y elige plazo (días, semanas, meses) o fecha límite para calcular tu cuota y agendarla en el Calendario.
         </div>
       </form>
     ` : ''}
 
-    ${db.deudas.some(d => d.saldoPendienteCents > 0) ? `
+    ${activeDebts.length ? `
       <div class="fp-card p-4 space-y-3 text-xs">
         <div class="flex flex-wrap justify-between items-center gap-2">
-          <h4 class="font-extrabold text-sm">Avalancha vs. Bola de Nieve</h4>
+          <h4 class="font-extrabold text-sm">Simulador: Avalancha vs. Bola de Nieve</h4>
           <div class="flex items-center gap-1.5">
             <span class="text-muted">Extra/mes:</span>
             <input type="number" step="100" min="0" value="${ui.debtExtraMonthly}" oninput="ui.debtExtraMonthly=this.value;render()" class="fp-input w-24 px-2.5 py-1 font-bold tabular-nums">
@@ -181,8 +259,8 @@ function renderDeudas() {
           </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div class="fp-soft p-3 ${ui.debtMethod === 'avalancha' ? 'ring-2 ring-[#6366F1]' : ''}"><span class="text-[10px] uppercase font-bold text-vio">Avalancha (mayor tasa)</span><p class="text-sm font-black mt-1 tabular-nums">${simAv.meses} meses • Interés est.: ${fmtCents(simAv.totalInteresCents)}</p></div>
-          <div class="fp-soft p-3 ${ui.debtMethod === 'bola_nieve' ? 'ring-2 ring-[#6366F1]' : ''}"><span class="text-[10px] uppercase font-bold text-pos">Bola de Nieve (menor saldo)</span><p class="text-sm font-black mt-1 tabular-nums">${simBn.meses} meses • Interés est.: ${fmtCents(simBn.totalInteresCents)}</p></div>
+          <div class="fp-soft p-3 ${ui.debtMethod === 'avalancha' ? 'ring-2 ring-[#6366F1]' : ''}"><span class="text-[10px] uppercase font-bold text-vio">Avalancha (mayor tasa)</span><p class="text-sm font-black mt-1 tabular-nums">${esc(simAv.textoPlazo)} • Interés est.: ${fmtCents(simAv.totalInteresCents)}</p></div>
+          <div class="fp-soft p-3 ${ui.debtMethod === 'bola_nieve' ? 'ring-2 ring-[#6366F1]' : ''}"><span class="text-[10px] uppercase font-bold text-pos">Bola de Nieve (menor saldo)</span><p class="text-sm font-black mt-1 tabular-nums">${esc(simBn.textoPlazo)} • Interés est.: ${fmtCents(simBn.totalInteresCents)}</p></div>
         </div>
         <p class="text-[11px] text-muted">${esc(activePlan.supuesto)}</p>
       </div>
@@ -190,28 +268,57 @@ function renderDeudas() {
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
       ${db.deudas.length ? db.deudas.map(d => {
+        const dm = getDebtMetrics(d);
         const paidPct = d.originalCents > 0 ? Math.min(100, Math.round(((d.originalCents - d.saldoPendienteCents) / d.originalCents) * 100)) : 0;
+        const isDone = d.saldoPendienteCents <= 0;
+        const badgeCol = isDone ? 'bg-pos-soft text-pos'
+          : (dm.diasParaVencer !== null && dm.diasParaVencer <= 3) ? 'bg-neg-soft text-neg'
+          : (dm.diasParaVencer !== null && dm.diasParaVencer <= 14) ? 'bg-warn-soft text-warn'
+          : 'bg-vio-soft text-vio';
         return `
-          <div class="fp-card p-4 space-y-2.5">
-            <div class="flex justify-between items-start">
-              <div><span class="text-[10px] uppercase font-bold text-neg">${DEBT_TYPES[d.tipo] || d.tipo} • ${d.tasaAnual}% anual</span><h4 class="font-extrabold text-sm">${esc(d.nombre)}</h4></div>
-              <button onclick="confirmDeleteDebt(${d.id})" class="text-muted hover:text-neg"><i class="fa-solid fa-trash"></i></button>
+          <div class="fp-card p-4 space-y-2.5 ${isDone ? 'opacity-65' : ''}">
+            <div class="flex justify-between items-start gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[10px] uppercase font-bold text-neg">${DEBT_TYPES[d.tipo] || d.tipo}${Number(d.tasaAnual) > 0 ? ' • ' + d.tasaAnual + '%' : ' • 0%'}</span>
+                  <span class="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold ${badgeCol}">${esc(dm.tiempoRestanteCorto)}</span>
+                </div>
+                <h4 class="font-extrabold text-sm mt-0.5 truncate">${esc(d.nombre)}</h4>
+              </div>
+              <div class="flex gap-1 shrink-0">
+                <button onclick="openEditDebt(${d.id})" class="tap w-7 h-7 rounded-lg fp-soft text-muted hover:text-vio" title="Editar plazo o fechas"><i class="fa-solid fa-pen text-[11px]"></i></button>
+                <button onclick="confirmDeleteDebt(${d.id})" class="tap w-7 h-7 rounded-lg fp-soft text-muted hover:text-neg" title="Eliminar"><i class="fa-solid fa-trash text-[11px]"></i></button>
+              </div>
             </div>
-            <div class="flex justify-between items-baseline tabular-nums"><strong class="text-xl font-black">${fmtCents(d.saldoPendienteCents)}</strong><span class="text-muted">de ${fmtCents(d.originalCents)} (${paidPct}%)</span></div>
+
+            <div class="flex justify-between items-baseline tabular-nums">
+              <strong class="text-xl font-black">${fmtCents(d.saldoPendienteCents)}</strong>
+              <span class="text-muted">de ${fmtCents(d.originalCents)} (${paidPct}%)</span>
+            </div>
             <div class="w-full h-2 rounded-full fp-soft overflow-hidden"><div class="bg-pos h-2 rounded-full" style="width:${paidPct}%"></div></div>
-            <div class="flex gap-2 pt-1">
-              <input id="abonoAmt-${d.id}" type="number" step="0.01" value="${fromCents(d.pagoMinimoCents)}" class="fp-input w-24 px-2.5 py-1.5 font-bold tabular-nums">
-              <select id="abonoCta-${d.id}" class="fp-input flex-1 px-2 py-1.5">${db.cuentas.filter(c => c.tipo !== 'credito').map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select>
-              <button onclick="payDebtAbono(${d.id})" class="tap fp-btn-pos px-3 py-1.5">Abonar</button>
+
+            <div class="fp-soft p-2.5 space-y-1 text-[11px]">
+              <div class="flex justify-between items-center gap-2">
+                <span class="font-bold text-vio">${esc(dm.etiquetaPlazo)}</span>
+                ${d.fechaLimite ? `<span class="text-muted">Límite: <strong style="color:var(--text-main);">${esc(d.fechaLimite)}</strong></span>` : ''}
+              </div>
+              ${!isDone ? `<div class="text-[10px] text-muted">Próximo pago: <strong>${esc(d.proximoPago || d.fechaLimite || 'Por definir')}</strong> • Cuota: <strong>${fmtCents(dm.cuotaBase)}</strong></div>` : ''}
             </div>
+
+            ${!isDone ? `
+              <div class="flex flex-wrap gap-1.5 pt-1">
+                <input id="abonoAmt-${d.id}" type="number" step="0.01" value="${fromCents(dm.cuotaBase)}" class="fp-input w-24 px-2.5 py-1.5 font-bold tabular-nums">
+                <select id="abonoCta-${d.id}" class="fp-input flex-1 px-2 py-1.5 min-w-[110px]">${db.cuentas.filter(c => c.tipo !== 'credito').map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select>
+                <button onclick="payDebtAbono(${d.id})" class="tap fp-btn-pos px-3 py-1.5">Abonar</button>
+                <button onclick="liquidateDebtFull(${d.id})" class="tap fp-btn-ghost px-2.5 py-1.5 text-pos font-bold" title="Liquidar saldo total">Liquidar</button>
+              </div>
+            ` : ''}
           </div>
         `;
-      }).join('') : '<div class="fp-card p-8 text-center text-muted col-span-2">No tienes deudas registradas.</div>'}
+      }).join('') : '<div class="fp-card p-8 text-center text-muted col-span-2">No tienes deudas registradas. Toca <strong>+ Nueva Deuda</strong> arriba para agendar pagos a días, semanas, meses o MSI.</div>'}
     </div>
   `;
 }
-
-
 
 // ==================== 7. AHORRO Y METAS (METAS, APARTADOS, EMERGENCIA) ====================
 function renderAhorro() {
@@ -719,7 +826,7 @@ function renderMobileMenuHtml() {
   return `
     <div class="flex justify-between items-center mb-4">
       <div>
-        <span class="text-[10px] uppercase font-extrabold text-vio tracking-wider">Finanzas Pro 6.2</span>
+        <span class="text-[10px] uppercase font-extrabold text-vio tracking-wider">Finanzas Pro 6.5</span>
         <h3 class="text-base font-extrabold">Todas las Secciones</h3>
       </div>
       <button onclick="closeMobileMenu()" class="tap w-8 h-8 rounded-full fp-soft text-muted">✕</button>
@@ -842,6 +949,68 @@ function renderConfig() {
         <div id="autoDiagResult" class="hidden fp-soft p-2.5 text-[11px] font-semibold text-vio"></div>
       </div>
 
+      <!-- Notificaciones Push y Bot Interactivo de Telegram -->
+      <div class="fp-card p-4 space-y-3 lg:col-span-2 border-l-4" style="border-left-color: var(--accent);">
+        <div class="flex flex-wrap justify-between items-center gap-2">
+          <div>
+            <h3 class="font-extrabold text-sm"><i class="fa-brands fa-telegram text-vio mr-1.5"></i>Notificaciones y Bot de Telegram (Contador 24/7)</h3>
+            <p class="text-[11px] text-muted mt-0.5">Recibe alertas push de vencimientos (9 AM), cargos de Gmail, presupuesto y quincena; además escribe gastos (ej. <em>"120 tacos"</em>) o preguntas directo en el chat.</p>
+          </div>
+          ${ui.telegramStatus && ui.telegramStatus.configured
+            ? `<span class="px-2.5 py-1 rounded-full bg-pos-soft text-pos text-[10px] font-extrabold"><i class="fa-solid fa-circle-check mr-1"></i>Conectado${ui.telegramStatus.chatIdMasked ? ' (' + esc(ui.telegramStatus.chatIdMasked) + ')' : ''}</span>`
+            : `<span class="px-2.5 py-1 rounded-full fp-soft text-muted text-[10px] font-bold">Sin vincular</span>`}
+        </div>
+
+        <form onsubmit="event.preventDefault();saveAndConnectTelegram()" class="space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label class="text-[10px] text-muted block mb-1">1. Token del Bot (de @BotFather)</label>
+              <input id="tgToken" type="password" autocomplete="off" placeholder="${ui.telegramStatus && ui.telegramStatus.configured ? 'Guardado en servidor (vacío para conservar)' : '123456:ABC-DEF...'}" class="fp-input w-full px-3 py-2">
+            </div>
+            <div>
+              <label class="text-[10px] text-muted block mb-1">2. Tu Chat ID privado</label>
+              <div class="flex gap-1.5">
+                <input id="tgChatId" type="text" inputmode="numeric" placeholder="${ui.telegramStatus && ui.telegramStatus.chatIdMasked ? esc(ui.telegramStatus.chatIdMasked) : 'Pulsa Detectar tras enviar /start'}" class="fp-input flex-1 px-3 py-2 min-w-0 tabular-nums">
+                <button type="button" onclick="detectTelegramChatId()" class="tap px-3 py-2 rounded-xl bg-vio-soft text-vio font-bold shrink-0" title="Envía /start a tu bot y pulsa aquí">Detectar</button>
+              </div>
+            </div>
+            <div class="flex items-end">
+              <button type="submit" class="tap fp-btn-primary w-full py-2.5"><i class="fa-solid fa-plug mr-1"></i>Guardar y Conectar Bot</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+            <label class="fp-soft p-2.5 flex items-center gap-2 cursor-pointer">
+              <input id="tgAlDue" type="checkbox" ${db.config.telegramAlertDue !== false ? 'checked' : ''} class="accent-[#6366F1]">
+              <span>Pagos y deudas (9 AM)</span>
+            </label>
+            <label class="fp-soft p-2.5 flex items-center gap-2 cursor-pointer">
+              <input id="tgAlGmail" type="checkbox" ${db.config.telegramAlertGmail !== false ? 'checked' : ''} class="accent-[#10B981]">
+              <span>Cargos de Gmail</span>
+            </label>
+            <label class="fp-soft p-2.5 flex items-center gap-2 cursor-pointer">
+              <input id="tgAlBudget" type="checkbox" ${db.config.telegramAlertBudget !== false ? 'checked' : ''} class="accent-[#F59E0B]">
+              <span>Topes presupuesto</span>
+            </label>
+            <label class="fp-soft p-2.5 flex items-center gap-2 cursor-pointer">
+              <input id="tgAlQuincena" type="checkbox" ${db.config.telegramAlertQuincena !== false ? 'checked' : ''} class="accent-[#6366F1]">
+              <span>Ritual Quincena</span>
+            </label>
+          </div>
+        </form>
+
+        <div class="flex flex-wrap justify-between items-center gap-2 pt-1">
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="sendTelegramTest('ping')" class="tap fp-btn-ghost px-3 py-1.5"><i class="fa-solid fa-paper-plane mr-1 text-vio"></i>Enviar prueba</button>
+            <button onclick="sendTelegramTest('daily')" class="tap fp-btn-ghost px-3 py-1.5"><i class="fa-solid fa-bell mr-1 text-pos"></i>Probar alerta 9 AM</button>
+            ${ui.telegramStatus && ui.telegramStatus.configured ? `<button onclick="disconnectTelegram()" class="tap px-3 py-1.5 rounded-xl bg-neg-soft text-neg font-bold">Desconectar</button>` : ''}
+          </div>
+          <span class="text-[10px] text-muted">Comandos en el chat: <strong>/resumen</strong> · <strong>/tarjetas</strong> · <strong>/pagos</strong> · <em>"120 tacos"</em> · preguntas IA</span>
+        </div>
+
+        <div id="tgDiagResult" class="hidden fp-soft p-2.5 text-[11px] font-semibold text-vio"></div>
+      </div>
+
       <!-- Seguridad -->
       <div class="fp-card p-4 space-y-3">
         <h3 class="font-extrabold text-sm">Seguridad (Sesión de 30 días)</h3>
@@ -881,203 +1050,6 @@ function renderConfig() {
       <div class="fp-divider max-h-44 overflow-y-auto">
         ${db.historialCambios.length ? db.historialCambios.slice(0, 12).map(h => `<div class="py-2 flex justify-between gap-2"><span><strong>${esc(h.accion)}:</strong> ${esc(h.detalle)}</span><span class="text-muted text-[10px] shrink-0">${esc(h.fechaHora)}</span></div>`).join('') : '<p class="text-muted py-3">Sin registros.</p>'}
       </div>
-    </div>
-  `;
-}
-
-// ==================== WIZARD 1: ENTREVISTA INICIAL (ONBOARDING 5 PASOS) ====================
-function renderOnboardingWizardHtml(w) {
-  const step = w.step;
-  const pct = Math.round((step / 6) * 100);
-  const header = `
-    <div class="flex justify-between items-center mb-3">
-      <div>
-        <span class="text-[10px] uppercase font-extrabold text-vio tracking-wider">Asistente de Contador • Paso ${Math.min(step, 5)} de 5</span>
-        <h3 class="text-base font-extrabold mt-0.5">${['', '¿Cómo son tus ingresos?', '¿Dónde está tu dinero hoy?', 'Tus pagos fijos y suscripciones', '¿Tienes deudas o MSI?', 'Tu objetivo principal', 'Tu Plan Listo'][step]}</h3>
-      </div>
-      <button onclick="closeWizardModal()" class="tap w-8 h-8 rounded-full fp-soft text-muted">✕</button>
-    </div>
-    <div class="w-full h-1.5 rounded-full fp-soft overflow-hidden mb-4"><div class="bg-vio h-1.5 rounded-full transition-all" style="width:${pct}%"></div></div>
-  `;
-
-  let body = '';
-  if (step === 1) {
-    body = `
-      <div class="space-y-3 text-xs">
-        <p class="text-muted">Con esto calculo tu presupuesto real y cuánto puedes gastar al día.</p>
-        <div>
-          <label class="text-[11px] font-bold block mb-1">Frecuencia de cobro</label>
-          <div class="grid grid-cols-3 gap-2">
-            ${[['quincenal', 'Quincenal'], ['mensual', 'Mensual'], ['semanal', 'Semanal']].map(([k, lb]) => `
-              <button type="button" onclick="wizardState.data.frecuenciaPago='${k}';renderWizard()" class="tap py-2.5 rounded-xl font-bold border ${w.data.frecuenciaPago === k ? 'bg-vio-soft border-[#6366F1] text-vio' : 'fp-soft text-muted'}">${lb}</button>
-            `).join('')}
-          </div>
-        </div>
-        <div class="grid grid-cols-2 gap-2.5">
-          <div><label class="text-[11px] font-bold block mb-1">Monto neto por pago ($)</label><input id="obMonto" type="number" step="0.01" value="${w.data.montoPago}" oninput="wizardState.data.montoPago=this.value" class="fp-input w-full px-3 py-2.5 font-black tabular-nums"></div>
-          <div><label class="text-[11px] font-bold block mb-1">Día(s) de cobro</label><input id="obDias" type="text" value="${esc(w.data.fechasPago)}" oninput="wizardState.data.fechasPago=this.value" placeholder="15,30" class="fp-input w-full px-3 py-2.5"></div>
-        </div>
-      </div>
-    `;
-  } else if (step === 2) {
-    body = `
-      <div class="space-y-2.5 text-xs">
-        <p class="text-muted">Activa las cuentas que usas hoy y escribe su saldo actual (puedes dejar $0 si prefieres).</p>
-        ${w.data.cuentas.map((c, idx) => `
-          <div class="fp-soft p-3 flex items-center justify-between gap-2">
-            <label class="flex items-center gap-2 font-bold cursor-pointer">
-              <input type="checkbox" ${c.checked ? 'checked' : ''} onchange="wizardState.data.cuentas[${idx}].checked=this.checked;renderWizard()" class="accent-[#6366F1]">
-              <span>${esc(c.nombre)}</span>
-            </label>
-            <input type="number" step="0.01" value="${c.saldo}" ${c.checked ? '' : 'disabled'} oninput="wizardState.data.cuentas[${idx}].saldo=this.value" placeholder="$ 0" class="fp-input w-28 px-2.5 py-1.5 font-bold tabular-nums text-right ${c.checked ? '' : 'opacity-40'}">
-          </div>
-        `).join('')}
-      </div>
-    `;
-  } else if (step === 3) {
-    body = `
-      <div class="space-y-2.5 text-xs">
-        <p class="text-muted">Marca los gastos fijos o suscripciones que pagas al mes para apartarlos automáticamente.</p>
-        <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
-          ${w.data.recurrentes.map((r, idx) => `
-            <div class="fp-soft p-2.5 flex items-center justify-between gap-2">
-              <label class="flex items-center gap-2 font-bold cursor-pointer">
-                <input type="checkbox" ${r.checked ? 'checked' : ''} onchange="wizardState.data.recurrentes[${idx}].checked=this.checked;renderWizard()" class="accent-[#10B981]">
-                <span>${esc(r.nombre)}</span>
-              </label>
-              <input type="number" step="0.01" value="${r.monto}" ${r.checked ? '' : 'disabled'} oninput="wizardState.data.recurrentes[${idx}].monto=this.value" class="fp-input w-24 px-2 py-1 font-bold tabular-nums text-right ${r.checked ? '' : 'opacity-40'}">
-            </div>
-          `).join('')}
-        </div>
-      </div>
-    `;
-  } else if (step === 4) {
-    body = `
-      <div class="space-y-3 text-xs">
-        <p class="text-muted">Opcional: agrega si pagas algún préstamo o compras a meses sin intereses (MSI).</p>
-        <div class="grid grid-cols-3 gap-2">
-          <input id="obDeudaNom" type="text" placeholder="Ej. Mercado Libre" class="fp-input col-span-3 sm:col-span-1 px-3 py-2">
-          <input id="obDeudaSal" type="number" step="0.01" placeholder="$ Total pendiente" class="fp-input px-3 py-2">
-          <input id="obDeudaMin" type="number" step="0.01" placeholder="$ Pago mensual" class="fp-input px-3 py-2">
-        </div>
-        <button type="button" onclick="addOnboardingDebt()" class="tap fp-btn-ghost w-full py-2 text-vio">+ Agregar deuda a la lista</button>
-        <div class="fp-divider">
-          ${w.data.deudas.length ? w.data.deudas.map((d, i) => `
-            <div class="py-2 flex justify-between items-center">
-              <span><strong>${esc(d.nombre)}</strong> • Pend: ${fmt(d.saldo)} • Pago/mes: ${fmt(d.pagoMinimo)}</span>
-              <button type="button" onclick="wizardState.data.deudas.splice(${i},1);renderWizard()" class="text-neg font-bold">×</button>
-            </div>
-          `).join('') : '<p class="text-muted text-center py-2">Sin deudas agregadas (puedes saltar este paso).</p>'}
-        </div>
-      </div>
-    `;
-  } else if (step === 5) {
-    const goals = [
-      ['control', 'Llegar sobrado a la quincena', 'Controlar fugas y saber cuánto gastar al día.'],
-      ['emergencia', 'Armar Fondo de Emergencia', 'Construir un colchón de 3 meses de tranquilidad.'],
-      ['deudas', 'Salir de deudas más rápido', 'Priorizar liquidación con Avalancha o Bola de Nieve.'],
-      ['meta', 'Ahorrar para un objetivo', 'Ej. auto, viaje, equipo o emprendimiento.']
-    ];
-    body = `
-      <div class="space-y-2.5 text-xs">
-        ${goals.map(([k, tit, sub]) => `
-          <button type="button" onclick="wizardState.data.objetivoPrincipal='${k}';renderWizard()" class="tap w-full text-left p-3 rounded-xl border ${w.data.objetivoPrincipal === k ? 'bg-vio-soft border-[#6366F1]' : 'fp-soft'}">
-            <strong class="block ${w.data.objetivoPrincipal === k ? 'text-vio' : ''}">${tit}</strong>
-            <span class="text-[11px] text-muted">${sub}</span>
-          </button>
-        `).join('')}
-        ${w.data.objetivoPrincipal === 'meta' ? `
-          <div class="grid grid-cols-2 gap-2 pt-1">
-            <input type="text" value="${esc(w.data.metaNombre)}" oninput="wizardState.data.metaNombre=this.value" placeholder="¿Para qué ahorras?" class="fp-input px-3 py-2">
-            <input type="number" value="${w.data.metaMonto}" oninput="wizardState.data.metaMonto=this.value" placeholder="$ Meta total" class="fp-input px-3 py-2">
-          </div>
-        ` : ''}
-      </div>
-    `;
-  } else {
-    const plan = w.plan;
-    body = `
-      <div class="space-y-3 text-xs">
-        ${w.loadingPlan ? '<p class="text-vio font-bold py-6 text-center"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Tu contador IA está armando tu plan personalizado...</p>' : `
-          <div class="p-3.5 rounded-xl bg-vio-soft text-vio font-semibold leading-relaxed">${esc(plan.consejo)} ${plan.modelUsed ? '<span class="block text-[10px] opacity-75 mt-1">Generado con ' + esc(plan.modelUsed) + '</span>' : ''}</div>
-          <div class="grid grid-cols-2 gap-2 tabular-nums">
-            <div class="fp-soft p-3"><span class="text-[10px] text-muted block">Ingreso Mensual</span><strong>${fmtCents(plan.ingresoMensualCents)}</strong></div>
-            <div class="fp-soft p-3"><span class="text-[10px] text-muted block">Ahorro Sugerido / Quincena</span><strong class="text-pos">${fmtCents(plan.ahorroQuincenalCents)}</strong></div>
-          </div>
-          <div class="fp-soft p-3 space-y-1.5">
-            <span class="text-[10px] uppercase font-bold text-muted block">Presupuestos Mensuales Propuestos</span>
-            ${(plan.presupuestos || []).map(p => `<div class="flex justify-between"><span>${esc(p.categoria)}</span><strong class="tabular-nums">${fmtCents(p.limiteCents)}</strong></div>`).join('')}
-          </div>
-          <p class="text-[11px] text-muted">Al confirmar se configurarán tus cuentas, pagos fijos, límites y primera meta (tus movimientos anteriores se conservan).</p>
-        `}
-      </div>
-    `;
-  }
-
-  const footer = `
-    <div class="flex justify-between items-center gap-2 mt-5 pt-3 border-t border-fp text-xs">
-      ${step > 1 && !w.loadingPlan ? `<button type="button" onclick="wizardState.step--;renderWizard()" class="tap fp-btn-ghost px-4 py-2.5">Atrás</button>` : `<button type="button" onclick="skipOnboarding()" class="tap text-muted font-bold px-2 py-2">Omitir por ahora</button>`}
-      ${step < 5 ? `<button type="button" onclick="wizardState.step++;renderWizard()" class="tap fp-btn-primary px-5 py-2.5">Siguiente →</button>`
-        : step === 5 ? `<button type="button" onclick="generateOnboardingPlan()" class="tap fp-btn-primary px-5 py-2.5"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Armar mi plan</button>`
-        : !w.loadingPlan ? `<button type="button" onclick="applyOnboardingPlan()" class="tap fp-btn-pos px-5 py-2.5">Aplicar y Empezar</button>` : ''}
-    </div>
-  `;
-  return header + body + footer;
-}
-
-// ==================== WIZARD 2: RITUAL DE CIERRE DE QUINCENA (60 SEG) ====================
-function renderRitualWizardHtml(w) {
-  const step = w.step;
-  const s = getFinancialSummary(db, 'quincenal');
-  return `
-    <div class="flex justify-between items-center mb-3">
-      <div>
-        <span class="text-[10px] uppercase font-extrabold text-pos tracking-wider">Ritual de Quincena • Paso ${step} de 3</span>
-        <h3 class="text-base font-extrabold mt-0.5">${['', '1. Confirma tu depósito', '2. Cuadra tus cuentas en 10 seg', '3. Reparto y Cierre'][step]}</h3>
-      </div>
-      <button onclick="closeWizardModal()" class="tap w-8 h-8 rounded-full fp-soft text-muted">✕</button>
-    </div>
-
-    <div class="space-y-3 text-xs">
-      ${step === 1 ? `
-        <p class="text-muted">Registra lo que cayó de nómina hoy (o déjalo en 0 si solo quieres cuadrar cuentas).</p>
-        <div class="grid grid-cols-2 gap-2.5">
-          <div><label class="text-[10px] text-muted block mb-1">Monto depositado ($)</label><input type="number" step="0.01" value="${w.data.nomina}" oninput="wizardState.data.nomina=this.value" class="fp-input w-full px-3 py-2.5 font-black tabular-nums"></div>
-          <div><label class="text-[10px] text-muted block mb-1">Cuenta destino</label><select onchange="wizardState.data.cuentaId=Number(this.value)" class="fp-input w-full px-2.5 py-2.5">${db.cuentas.filter(c => c.tipo !== 'credito').map(c => `<option value="${c.id}" ${w.data.cuentaId === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></div>
-        </div>
-      ` : step === 2 ? `
-        <p class="text-muted">Abre tu app bancaria y pon cuánto tienes realmente hoy. Si hay diferencia por gastos olvidados, se cuadra sola.</p>
-        ${w.data.saldos.map((x, idx) => `
-          <div class="fp-soft p-3 flex justify-between items-center gap-2">
-            <div><strong class="block">${esc(x.nombre)}</strong><span class="text-[10px] text-muted">En app: ${fmtCents(x.actualCents)}</span></div>
-            <input type="number" step="0.01" value="${x.nuevo}" oninput="wizardState.data.saldos[${idx}].nuevo=this.value" class="fp-input w-32 px-2.5 py-1.5 font-bold tabular-nums text-right">
-          </div>
-        `).join('')}
-      ` : `
-        <p class="text-muted">Aparta automáticamente tu ahorro de esta quincena (asignación interna, no se cuenta como gasto).</p>
-        <div class="fp-soft p-3.5 space-y-2.5">
-          <div class="flex justify-between items-center">
-            <label class="font-bold">Aportar a Ahorro ($):</label>
-            <input type="number" step="0.01" value="${w.data.ahorro}" oninput="wizardState.data.ahorro=this.value" class="fp-input w-32 px-2.5 py-1.5 font-black tabular-nums text-right">
-          </div>
-          <div>
-            <label class="text-[10px] text-muted block mb-1">Destino del ahorro</label>
-            <select onchange="wizardState.data.ahorroDestino=this.value" class="fp-input w-full px-2.5 py-2">
-              <option value="emergencia" ${w.data.ahorroDestino === 'emergencia' ? 'selected' : ''}>Fondo de Emergencia</option>
-              ${db.metas.map(g => `<option value="meta_${g.id}" ${w.data.ahorroDestino === 'meta_' + g.id ? 'selected' : ''}>Meta: ${esc(g.nombre)}</option>`).join('')}
-            </select>
-          </div>
-        </div>
-        <div class="p-3 rounded-xl bg-pos-soft text-[11px]">
-          <strong>Resumen quincena actual:</strong> Ingresos ${fmtCents(s.ingresosPeriodoCents)} • Gastos ${fmtCents(s.gastosPeriodoCents)} • Pagos pendientes: ${fmtCents(s.recurrentesPendientesCents)}.
-        </div>
-      `}
-    </div>
-
-    <div class="flex justify-between items-center gap-2 mt-5 pt-3 border-t border-fp text-xs">
-      ${step > 1 ? `<button type="button" onclick="wizardState.step--;renderWizard()" class="tap fp-btn-ghost px-4 py-2.5">Atrás</button>` : '<span></span>'}
-      ${step < 3 ? `<button type="button" onclick="wizardState.step++;renderWizard()" class="tap fp-btn-primary px-5 py-2.5">Siguiente →</button>`
-        : `<button type="button" onclick="finishRitualQuincena()" class="tap fp-btn-pos px-5 py-2.5">Completar Ritual</button>`}
     </div>
   `;
 }

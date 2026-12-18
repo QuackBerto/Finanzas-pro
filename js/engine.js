@@ -157,7 +157,16 @@ function emptyDB() {
       gmailAutoConfirm: false,
       gmailBancosExtra: '',
       titularNombre: '',
-      gmailDesdeTs: Date.now()
+      gmailDesdeTs: Date.now(),
+      estiloContador: 'equilibrado', // 'relajado' | 'equilibrado' | 'estricto'
+      ingresoExtraMensualCents: 0,
+      fugasPrincipales: [],
+      ultimoDiagnostico: null,
+      telegramEnabled: false,
+      telegramAlertDue: true,
+      telegramAlertGmail: true,
+      telegramAlertBudget: true,
+      telegramAlertQuincena: true
     },
     aiCache: {
       briefing: { text: '', model: '', updatedAt: 0 },
@@ -245,6 +254,15 @@ function normalizeDB(raw) {
       tasaAnual: 0,
       cuentaId: null,
       ...g
+    }));
+    d.deudas = d.deudas.map(x => ({
+      modoPlazo: x.fechaLimite ? 'fecha' : 'plazo',
+      plazoUnidad: 'meses',
+      plazoCantidad: 0,
+      frecuenciaPago: 'mensual',
+      fechaInicio: x.fechaInicio || hoy(),
+      fechaLimite: x.fechaLimite || '',
+      ...x
     }));
     return recalculateAll(d);
   }
@@ -669,54 +687,180 @@ function buildLocalRescuePlan(d) {
   };
 }
 
-// -------------------- GENERADOR LOCAL DE PLAN DE ONBOARDING --------------------
+// -------------------- GENERADOR PROFUNDO DE RADIOGRAFÍA Y PLAN INICIAL (v6.3) --------------------
+function monthlyCentsFromFreq(montoCents, freq) {
+  const c = Math.max(0, Number(montoCents || 0));
+  if (freq === 'semanal') return c * 4;
+  if (freq === 'quincenal') return c * 2;
+  if (freq === 'bimestral') return Math.round(c / 2);
+  if (freq === 'anual') return Math.round(c / 12);
+  return c;
+}
+
 function buildLocalOnboardingPlan(ans) {
   const freq = ans.frecuenciaPago || 'quincenal';
   const montoPago = toCents(ans.montoPago || 8000);
-  const ingMensual = freq === 'mensual' ? montoPago : freq === 'semanal' ? montoPago * 4 : montoPago * 2;
+  const ingExtraMes = toCents(ans.ingresoExtraMensual || 0);
+  const ingBaseMes = freq === 'mensual' ? montoPago : freq === 'semanal' ? montoPago * 4 : montoPago * 2;
+  const ingMensual = Math.max(toCents(1000), ingBaseMes + ingExtraMes);
   const ingQuincenal = Math.round(ingMensual / 2);
 
-  const pagosFijosMes = (ans.recurrentes || []).reduce((a, r) => a + toCents(r.monto), 0);
-  const deudasMinMes = (ans.deudas || []).reduce((a, x) => a + toCents(x.pagoMinimo), 0);
-  const libreDespuesFijos = Math.max(0, ingMensual - pagosFijosMes - deudasMinMes);
+  const cuentasActivas = Array.isArray(ans.cuentas) ? ans.cuentas : [];
+  const activosCents = cuentasActivas.filter(c => c.tipo !== 'credito').reduce((a, c) => a + Math.max(0, toCents(c.saldo)), 0);
+  const deudaTCCents = cuentasActivas.filter(c => c.tipo === 'credito').reduce((a, c) => a + Math.max(0, toCents(c.saldo)), 0);
+  const capitalRendCents = cuentasActivas.filter(c => c.tipo !== 'credito' && Number(c.tasaAnual || 0) > 0).reduce((a, c) => a + Math.max(0, toCents(c.saldo)), 0);
+  const saldoCeroCents = Math.max(0, activosCents - capitalRendCents);
 
-  // Porcentaje de ahorro sugerido según objetivo principal
-  let pctAhorro = 0.20;
-  if (ans.objetivoPrincipal === 'emergencia' || ans.objetivoPrincipal === 'meta') pctAhorro = 0.25;
-  else if (ans.objetivoPrincipal === 'deudas') pctAhorro = 0.10;
+  const recurrentes = Array.isArray(ans.recurrentes) ? ans.recurrentes : [];
+  const pagosFijosMes = recurrentes.reduce((a, r) => a + monthlyCentsFromFreq(toCents(r.monto), r.frecuencia || 'mensual'), 0);
 
-  const ahorroMensual = Math.min(Math.round(libreDespuesFijos * 0.45), Math.round(ingMensual * pctAhorro));
-  const ahorroQuincenal = Math.round(ahorroMensual / 2);
-  const varMensual = Math.max(0, libreDespuesFijos - ahorroMensual);
+  const deudas = Array.isArray(ans.deudas) ? ans.deudas : [];
+  const deudasTotalCents = deudas.reduce((a, x) => a + Math.max(0, toCents(x.saldo)), 0) + deudaTCCents;
+  const deudasMinMes = deudas.reduce((a, x) => a + Math.max(0, toCents(x.pagoMinimo)), 0);
 
-  const servFijo = (ans.recurrentes || []).filter(r => r.categoria === 'Servicios').reduce((a, r) => a + toCents(r.monto), 0);
-  const subsFijo = (ans.recurrentes || []).filter(r => r.categoria === 'Suscripciones').reduce((a, r) => a + toCents(r.monto), 0);
+  const compromisosMes = pagosFijosMes + deudasMinMes;
+  const libreDespuesCompromisos = Math.max(0, ingMensual - compromisosMes);
 
-  const presupuestos = [
-    { categoria: 'Alimentación', limiteCents: Math.max(toCents(1200), Math.round(varMensual * 0.42)), tipoGasto: 'variable' },
-    { categoria: 'Transporte', limiteCents: Math.round(varMensual * 0.14), tipoGasto: 'variable' },
-    { categoria: 'Gasolina', limiteCents: Math.round(varMensual * 0.12), tipoGasto: 'variable' },
-    { categoria: 'Gustos personales', limiteCents: Math.round(varMensual * 0.16), tipoGasto: 'variable' },
-    { categoria: 'Compras', limiteCents: Math.round(varMensual * 0.10), tipoGasto: 'variable' },
-    { categoria: 'Salud', limiteCents: Math.round(varMensual * 0.06), tipoGasto: 'variable' }
-  ].filter(p => p.limiteCents >= toCents(200));
+  // Estilo del contador ajusta el recorte sugerido en variables y la tasa objetivo de ahorro
+  const estilo = ans.estiloContador || 'equilibrado';
+  const cutFactor = estilo === 'estricto' ? 0.80 : estilo === 'relajado' ? 0.98 : 0.90;
+  let pctAhorroObj = estilo === 'estricto' ? 0.28 : estilo === 'relajado' ? 0.12 : 0.20;
+  if (ans.objetivoPrincipal === 'emergencia' || ans.objetivoPrincipal === 'meta') pctAhorroObj += 0.04;
+  if (ans.objetivoPrincipal === 'deudas' && deudasMinMes > 0) pctAhorroObj = Math.max(0.10, pctAhorroObj - 0.06);
 
+  // Estimaciones declaradas de estilo de vida (vienen en monto MENSUAL)
+  const hab = ans.habitos || {};
+  const estAlim = toCents(hab.alimentacionMes || 0);
+  const estTrans = toCents(hab.transporteMes || 0);
+  const estGas = toCents(hab.gasolinaMes || 0);
+  const estGustos = toCents(hab.gustosMes || 0);
+  const estCompras = toCents(hab.comprasMes || 0);
+  const estSalud = toCents(hab.saludMes || 0);
+  const hasHabits = (estAlim + estTrans + estGas + estGustos + estCompras + estSalud) > 0;
+
+  let ahorroMensual = Math.min(Math.round(libreDespuesCompromisos * 0.50), Math.round(ingMensual * pctAhorroObj));
+  let varDisponibleMes = Math.max(0, libreDespuesCompromisos - ahorroMensual);
+
+  const servFijo = recurrentes.filter(r => r.categoria === 'Servicios').reduce((a, r) => a + monthlyCentsFromFreq(toCents(r.monto), r.frecuencia || 'mensual'), 0);
+  const subsFijo = recurrentes.filter(r => r.categoria === 'Suscripciones').reduce((a, r) => a + monthlyCentsFromFreq(toCents(r.monto), r.frecuencia || 'mensual'), 0);
+  const saludFijo = recurrentes.filter(r => r.categoria === 'Salud').reduce((a, r) => a + monthlyCentsFromFreq(toCents(r.monto), r.frecuencia || 'mensual'), 0);
+  const eduFijo = recurrentes.filter(r => r.categoria === 'Educación').reduce((a, r) => a + monthlyCentsFromFreq(toCents(r.monto), r.frecuencia || 'mensual'), 0);
+
+  let rawVars = [];
+  if (hasHabits) {
+    rawVars = [
+      { categoria: 'Alimentación', limiteCents: Math.round(estAlim * (estilo === 'estricto' ? 0.90 : 0.96)), tipoGasto: 'variable' },
+      { categoria: 'Transporte', limiteCents: Math.round(estTrans * 0.95), tipoGasto: 'variable' },
+      { categoria: 'Gasolina', limiteCents: Math.round(estGas), tipoGasto: 'variable' },
+      { categoria: 'Gustos personales', limiteCents: Math.round(estGustos * cutFactor), tipoGasto: 'variable' },
+      { categoria: 'Compras', limiteCents: Math.round(estCompras * cutFactor), tipoGasto: 'variable' },
+      { categoria: 'Salud', limiteCents: Math.round(estSalud) + saludFijo, tipoGasto: 'variable' }
+    ].filter(p => p.limiteCents >= toCents(150));
+
+    const sumRawVars = rawVars.reduce((a, b) => a + b.limiteCents, 0);
+    if (sumRawVars > varDisponibleMes && varDisponibleMes > 0) {
+      // Ajusta suavemente para no exceder el ingreso real
+      const scale = varDisponibleMes / sumRawVars;
+      rawVars = rawVars.map(p => ({
+        ...p,
+        limiteCents: Math.max(toCents(200), Math.round(p.limiteCents * scale))
+      }));
+    } else if (sumRawVars < varDisponibleMes) {
+      // Si sobra capacidad real, se suma a la capacidad de ahorro
+      ahorroMensual += Math.round((varDisponibleMes - sumRawVars) * 0.65);
+    }
+  } else {
+    rawVars = [
+      { categoria: 'Alimentación', limiteCents: Math.max(toCents(1200), Math.round(varDisponibleMes * 0.42)), tipoGasto: 'variable' },
+      { categoria: 'Transporte', limiteCents: Math.round(varDisponibleMes * 0.14), tipoGasto: 'variable' },
+      { categoria: 'Gasolina', limiteCents: Math.round(varDisponibleMes * 0.12), tipoGasto: 'variable' },
+      { categoria: 'Gustos personales', limiteCents: Math.round(varDisponibleMes * 0.16), tipoGasto: 'variable' },
+      { categoria: 'Compras', limiteCents: Math.round(varDisponibleMes * 0.10), tipoGasto: 'variable' },
+      { categoria: 'Salud', limiteCents: Math.round(varDisponibleMes * 0.06) + saludFijo, tipoGasto: 'variable' }
+    ].filter(p => p.limiteCents >= toCents(150));
+  }
+
+  const presupuestos = [...rawVars];
   if (servFijo > 0) presupuestos.push({ categoria: 'Servicios', limiteCents: servFijo, tipoGasto: 'fijo' });
   if (subsFijo > 0) presupuestos.push({ categoria: 'Suscripciones', limiteCents: subsFijo, tipoGasto: 'fijo' });
+  if (eduFijo > 0) presupuestos.push({ categoria: 'Educación', limiteCents: eduFijo, tipoGasto: 'fijo' });
 
-  const objetivoNombre = ans.metaNombre || (
-    ans.objetivoPrincipal === 'emergencia' ? 'Fondo de Emergencia (3 meses)' :
-    ans.objetivoPrincipal === 'deudas' ? 'Fondo Anti-Deudas' : 'Mi Primera Meta de Ahorro'
-  );
-  const objetivoMonto = toCents(ans.metaMonto || 0) || (ans.objetivoPrincipal === 'emergencia' ? ingMensual * 3 : ingMensual);
+  const totalVariablesPlanCents = rawVars.reduce((a, b) => a + b.limiteCents, 0);
+  const ahorroQuincenalCents = Math.max(0, Math.round(ahorroMensual / 2));
+  const margenDiarioCents = Math.floor(totalVariablesPlanCents / 30);
+
+  const ratioFijosPct = Math.round((pagosFijosMes / ingMensual) * 100);
+  const ratioDeudasPct = Math.round((deudasMinMes / ingMensual) * 100);
+  const ratioVarsPct = Math.round((totalVariablesPlanCents / ingMensual) * 100);
+  const ratioAhorroPct = Math.round((ahorroMensual / ingMensual) * 100);
+
+  // Alertas clave (radiografía real)
+  const alertasClave = [];
+  if (compromisosMes > ingMensual * 0.65) {
+    alertasClave.push(`Tus pagos fijos + deudas absorben ${ratioFijosPct + ratioDeudasPct}% de tu ingreso mensual (lo sano es mantenerlo debajo del 55–60%).`);
+  }
+  if (ratioDeudasPct >= 25) {
+    alertasClave.push(`Tu carga de deudas es alta (${ratioDeudasPct}% del ingreso). Evita nuevos MSI hasta bajar del 15%.`);
+  }
+  const colchonOcioso = pagosFijosMes + toCents(2000);
+  if (saldoCeroCents > colchonOcioso) {
+    const ocioso = saldoCeroCents - colchonOcioso;
+    alertasClave.push(`Tienes aprox. ${fmtCents(ocioso, false)} en cuentas al 0% por encima de tus fijos; moverlo a una cuenta con rendimiento (10–12%) te daría ~${fmtCents(Math.round(ocioso * 0.11), false)}/año.`);
+  }
+  if ((pagosFijosMes + deudasMinMes + totalVariablesPlanCents) > ingMensual) {
+    alertasClave.push(`Tu ritmo actual de gastos supera tu ingreso mensual: necesitas recortar variables o gastos hormiga esta misma quincena.`);
+  }
+
+  // Acciones inmediatas personalizadas según fugas y perfil
+  const fugas = Array.isArray(ans.fugasPrincipales) ? ans.fugasPrincipales : [];
+  const accionesInmediatas = [];
+  accionesInmediatas.push(`Al recibir tu próximo pago, aparta primero ${fmtCents(ahorroQuincenalCents, false)} antes de gastar y mantén tus gastos diarios bajo ${fmtCents(margenDiarioCents, false)}/día.`);
+
+  if (fugas.includes('delivery')) {
+    accionesInmediatas.push(`Fuga detectada (comida fuera/delivery): fija un tope semanal de ${fmtCents(Math.round((estGustos || toCents(1200)) / 4), false)} y registra cada pedido al momento en la barra rápida.`);
+  } else if (fugas.includes('hormiga')) {
+    accionesInmediatas.push(`Fuga detectada (gastos hormiga): activaremos alertas para compras menores a ${fmtCents(Math.max(toCents(80), Math.round(ingMensual * 0.01)), false)} y usa los botones de Favoritos en Inicio.`);
+  } else if (fugas.includes('msi') || deudas.length > 0) {
+    accionesInmediatas.push(`Frena compras a MSI y destina cualquier sobrante de quincena a tu deuda de mayor tasa en el módulo Deudas y MSI.`);
+  } else if (fugas.includes('tarjetas')) {
+    accionesInmediatas.push(`Usa el módulo Mis Tarjetas cada domingo para cuadrar tus saldos y hacer traspasos sin duplicar gastos.`);
+  } else {
+    accionesInmediatas.push(`Revisa tu Calendario de Pagos al inicio de cada quincena para separar ${fmtCents(Math.round(pagosFijosMes / 2), false)} para tus servicios y suscripciones.`);
+  }
+
+  if (ans.objetivoPrincipal === 'emergencia') {
+    accionesInmediatas.push(`Prioridad #1: lleva tu Fondo de Emergencia a ${ans.mesesEmergencia || 3} meses (${fmtCents(ingMensual * (ans.mesesEmergencia || 3), false)}) dentro de una cuenta con rendimiento líquido.`);
+  } else if (Array.isArray(ans.metas) && ans.metas.length) {
+    const m0 = ans.metas[0];
+    accionesInmediatas.push(`Tu meta principal "${m0.nombre}" (${fmt(m0.objetivo)}) queda configurada con depósito de ${fmt(m0.aportePlan || fromCents(ahorroQuincenalCents))}/quincena para darte fecha estimada real.`);
+  } else {
+    accionesInmediatas.push(`Usa el Ritual de Quincena cada día de cobro (60 seg) para cuadrar tus bancos y mantener tu Semáforo Financiero arriba de 80/100.`);
+  }
+
+  const umbralHormigaCents = Math.min(toCents(250), Math.max(toCents(80), Math.round(ingMensual * 0.009)));
+  const titularGreet = ans.titularNombre ? `${ans.titularNombre.split(' ')[0]}, con` : 'Con';
 
   return {
     ingresoMensualCents: ingMensual,
     ingresoQuincenalCents: ingQuincenal,
-    ahorroQuincenalCents: ahorroQuincenal,
+    pagosFijosMesCents: pagosFijosMes,
+    deudasMinMesCents: deudasMinMes,
+    totalVariablesPlanCents,
+    ahorroMensualCents: ahorroMensual,
+    ahorroQuincenalCents,
+    margenDiarioCents,
+    activosCents,
+    deudasTotalCents,
+    patrimonioCents: activosCents - deudasTotalCents,
+    ratioFijosPct,
+    ratioDeudasPct,
+    ratioVarsPct,
+    ratioAhorroPct,
+    umbralHormigaCents,
     presupuestos,
-    metaSugerida: { nombre: objetivoNombre, objetivoCents: objetivoMonto, fechaLimite: ans.metaFecha || '' },
-    consejo: `Con un ingreso mensual de ${fmtCents(ingMensual)} y compromisos fijos/deudas de ${fmtCents(pagosFijosMes + deudasMinMes)}, te sugiero apartar ${fmtCents(ahorroQuincenal)} cada quincena y mantener tus gastos variables dentro de ${fmtCents(varMensual)}/mes.`
+    alertasClave,
+    accionesInmediatas: accionesInmediatas.slice(0, 3),
+    consejo: `${titularGreet} un ingreso mensual de ${fmtCents(ingMensual, false)} y compromisos fijos/deudas de ${fmtCents(compromisosMes, false)} (${ratioFijosPct + ratioDeudasPct}%), tu capacidad real de ahorro es de ${fmtCents(ahorroQuincenalCents, false)} por quincena (${ratioAhorroPct}%) con un margen variable seguro de ${fmtCents(margenDiarioCents, false)}/día.`
   };
 }
 
@@ -1012,12 +1156,198 @@ function buildLocalYieldAdvisor(d) {
   return { titulo: 'Diagnóstico de Rendimiento', resumen: 'Análisis basado en tus saldos y tasas actuales.', consejos: tips };
 }
 
+// -------------------- MOTOR DE DEUDAS CON PLAZO FLEXIBLE (DÍAS, SEMANAS, MESES, FECHA LÍMITE) --------------------
+function addDurationToDate(startStr, qty, unit) {
+  const base = new Date((startStr || hoy()) + 'T12:00:00');
+  const n = Math.max(1, parseInt(qty, 10) || 1);
+  if (unit === 'dias') base.setDate(base.getDate() + n);
+  else if (unit === 'semanas') base.setDate(base.getDate() + n * 7);
+  else if (unit === 'meses') base.setMonth(base.getMonth() + n);
+  return base.toISOString().slice(0, 10);
+}
+
+function daysBetweenDates(fromStr, toStr) {
+  if (!fromStr || !toStr) return 0;
+  const a = new Date(fromStr + 'T12:00:00').getTime();
+  const b = new Date(toStr + 'T12:00:00').getTime();
+  return Math.round((b - a) / 86400000);
+}
+
+function estimateInstallmentCount(startStr, endStr, frecuencia, plazoQty = 0, plazoUnidad = 'meses') {
+  if (frecuencia === 'unico' || plazoUnidad === 'unico') return 1;
+  if (plazoQty > 0) {
+    if (plazoUnidad === 'meses' && frecuencia === 'mensual') return Math.max(1, plazoQty);
+    if (plazoUnidad === 'meses' && frecuencia === 'quincenal') return Math.max(1, plazoQty * 2);
+    if (plazoUnidad === 'meses' && frecuencia === 'semanal') return Math.max(1, Math.round(plazoQty * 4.33));
+    if (plazoUnidad === 'semanas' && frecuencia === 'semanal') return Math.max(1, plazoQty);
+    if (plazoUnidad === 'semanas' && frecuencia === 'quincenal') return Math.max(1, Math.ceil(plazoQty / 2));
+    if (plazoUnidad === 'semanas' && frecuencia === 'mensual') return Math.max(1, Math.ceil(plazoQty / 4));
+    if (plazoUnidad === 'dias') {
+      if (frecuencia === 'semanal') return Math.max(1, Math.ceil(plazoQty / 7));
+      if (frecuencia === 'quincenal') return Math.max(1, Math.ceil(plazoQty / 15));
+      return 1;
+    }
+  }
+  const days = Math.max(1, daysBetweenDates(startStr || hoy(), endStr || hoy()));
+  if (frecuencia === 'semanal') return Math.max(1, Math.ceil(days / 7));
+  if (frecuencia === 'quincenal') return Math.max(1, Math.ceil(days / 15));
+  if (frecuencia === 'mensual') return Math.max(1, Math.ceil(days / 30));
+  return 1;
+}
+
+function calculateDebtInstallment(totalCents, tasaAnual, numCuotas, frecuencia = 'mensual') {
+  const P = Math.max(0, Number(totalCents || 0));
+  const n = Math.max(1, parseInt(numCuotas, 10) || 1);
+  if (P <= 0) return 0;
+  if (n === 1 || frecuencia === 'unico') return P;
+  const apr = Math.max(0, Number(tasaAnual || 0)) / 100;
+  if (apr <= 0) return Math.ceil(P / n);
+  const periodsPerYear = frecuencia === 'semanal' ? 52 : frecuencia === 'quincenal' ? 24 : 12;
+  const r = apr / periodsPerYear;
+  const pmt = (P * r) / (1 - Math.pow(1 + r, -n));
+  return Number.isFinite(pmt) ? Math.ceil(pmt) : Math.ceil(P / n);
+}
+
+function getDebtMetrics(debt) {
+  const today = hoy();
+  const pendiente = Math.max(0, Number(debt.saldoPendienteCents || 0));
+  const original = Math.max(pendiente, Number(debt.originalCents || 0));
+  const freq = debt.frecuenciaPago || 'mensual';
+  const fechaInicio = debt.fechaInicio || today;
+  const fechaLimite = debt.fechaLimite || '';
+  const plazoQty = Number(debt.plazoCantidad || 0);
+  const plazoUnidad = debt.plazoUnidad || 'meses';
+
+  const totalCuotas = (fechaLimite || plazoQty > 0 || freq === 'unico')
+    ? estimateInstallmentCount(fechaInicio, fechaLimite, freq, plazoQty, plazoUnidad)
+    : (Number(debt.pagoMinimoCents || 0) > 0 ? Math.max(1, Math.ceil(original / Number(debt.pagoMinimoCents))) : 1);
+
+  const pagosHechos = (debt.abonos || []).length;
+  const cuotaBase = Number(debt.pagoMinimoCents || 0) > 0
+    ? Math.min(pendiente, Number(debt.pagoMinimoCents))
+    : Math.min(pendiente, calculateDebtInstallment(pendiente, debt.tasaAnual, Math.max(1, totalCuotas - pagosHechos), freq));
+
+  const cuotasRestantes = pendiente <= 0 ? 0 : (freq === 'unico' ? 1 : Math.max(1, Math.ceil(pendiente / Math.max(100, cuotaBase))));
+  const diasParaVencer = fechaLimite ? daysBetweenDates(today, fechaLimite) : null;
+  const diasProxPago = debt.proximoPago ? daysBetweenDates(today, debt.proximoPago) : diasParaVencer;
+
+  let equivalenteMensualCents = cuotaBase;
+  if (freq === 'semanal') equivalenteMensualCents = Math.min(pendiente, cuotaBase * 4);
+  else if (freq === 'quincenal') equivalenteMensualCents = Math.min(pendiente, cuotaBase * 2);
+  else if (freq === 'unico') equivalenteMensualCents = pendiente;
+
+  let etiquetaPlazo = '';
+  if (pendiente <= 0) {
+    etiquetaPlazo = 'Liquidada ✔';
+  } else if (freq === 'unico' || totalCuotas === 1) {
+    if (diasParaVencer !== null) {
+      etiquetaPlazo = diasParaVencer < 0 ? `Pago único vencido hace ${Math.abs(diasParaVencer)}d`
+        : diasParaVencer === 0 ? 'Pago único • vence HOY'
+        : diasParaVencer === 1 ? 'Pago único • vence mañana'
+        : `Pago único • en ${diasParaVencer} día(s)`;
+    } else {
+      etiquetaPlazo = 'Pago único';
+    }
+  } else {
+    const freqLb = freq === 'semanal' ? 'semanal' : freq === 'quincenal' ? 'quincenal' : 'mensual';
+    const cuotaActual = Math.min(totalCuotas, pagosHechos + 1);
+    etiquetaPlazo = `${cuotasRestantes} pago(s) restante(s) (${cuotaActual}/${totalCuotas} • ${freqLb})`;
+  }
+
+  let tiempoRestanteCorto = '';
+  if (pendiente <= 0) tiempoRestanteCorto = '0 días';
+  else if (diasParaVencer !== null) {
+    if (diasParaVencer <= 0) tiempoRestanteCorto = diasParaVencer === 0 ? 'Hoy' : `Vencida (${Math.abs(diasParaVencer)}d)`;
+    else if (diasParaVencer < 14) tiempoRestanteCorto = `${diasParaVencer} día(s)`;
+    else if (diasParaVencer < 50) tiempoRestanteCorto = `${Math.ceil(diasParaVencer / 7)} sem.`;
+    else tiempoRestanteCorto = `${+(diasParaVencer / 30.4).toFixed(1)} meses`;
+  } else {
+    if (freq === 'semanal') tiempoRestanteCorto = `${cuotasRestantes} sem.`;
+    else if (freq === 'quincenal') tiempoRestanteCorto = `${cuotasRestantes} qnas`;
+    else tiempoRestanteCorto = `${cuotasRestantes} mes(es)`;
+  }
+
+  return {
+    pendiente, original, freq, fechaLimite, totalCuotas, pagosHechos,
+    cuotasRestantes, cuotaBase, equivalenteMensualCents,
+    diasParaVencer, diasProxPago, etiquetaPlazo, tiempoRestanteCorto
+  };
+}
+
+function getDebtDatesInMonth(debt, year, month) {
+  if (Number(debt.saldoPendienteCents || 0) <= 0) return [];
+  const lastDay = new Date(year, month + 1, 0).getDate();
+  const mm = String(month + 1).padStart(2, '0');
+  const ym = `${year}-${mm}`;
+  const monthStart = `${ym}-01`;
+  const monthEnd = `${ym}-${String(lastDay).padStart(2, '0')}`;
+
+  const freq = debt.frecuenciaPago || 'mensual';
+  const dm = getDebtMetrics(debt);
+  const startDate = debt.proximoPago || debt.fechaInicio || hoy();
+  const endDate = debt.fechaLimite || '';
+
+  // 1. Pago único o plazo en días (<= 30 días y 1 cuota): SOLO aparece en su fecha exacta
+  if (freq === 'unico' || (debt.plazoUnidad === 'dias' && dm.totalCuotas === 1)) {
+    const target = endDate || debt.proximoPago || nextDateForDay(debt.diaLimite || 15);
+    if (target >= monthStart && target <= monthEnd) {
+      return [{ fecha: target, montoCents: debt.saldoPendienteCents, cuotaLabel: 'Pago único' }];
+    }
+    return [];
+  }
+
+  // 2. Pagos periódicos (semanal / quincenal / mensual) con tope estricto en fechaLimite o cuotas restantes
+  const out = [];
+  const maxCuotas = Math.min(60, Math.max(1, dm.cuotasRestantes));
+  let curStr = startDate;
+  const paidCount = dm.pagosHechos;
+
+  for (let i = 0; i < maxCuotas; i++) {
+    if (endDate && curStr > endDate && i > 0) break;
+    if (curStr > monthEnd) break;
+    if (curStr >= monthStart && curStr <= monthEnd) {
+      const cuotaNum = Math.min(dm.totalCuotas, paidCount + i + 1);
+      const isLast = (i === maxCuotas - 1) || (endDate && curStr === endDate);
+      const remAfterPrev = Math.max(0, debt.saldoPendienteCents - (i * dm.cuotaBase));
+      const amt = isLast ? Math.min(remAfterPrev, debt.saldoPendienteCents) : Math.min(dm.cuotaBase, remAfterPrev);
+      if (amt > 0) {
+        out.push({
+          fecha: curStr,
+          montoCents: amt,
+          cuotaLabel: dm.totalCuotas > 1 ? `${cuotaNum}/${dm.totalCuotas}` : 'Cuota'
+        });
+      }
+    }
+    curStr = advanceDateByFrequency(curStr, freq);
+  }
+  return out;
+}
+
 function simulateDebtPlan(deudas, extraMonthlyCents = 0, method = 'avalancha') {
-  const active = deudas.filter(x => Number(x.saldoPendienteCents || 0) > 0).map(x => ({
-    id: x.id, nombre: x.nombre, balance: Number(x.saldoPendienteCents),
-    apr: Number(x.tasaAnual || 0), minPay: Math.max(100, Number(x.pagoMinimoCents || Math.ceil(Number(x.saldoPendienteCents) * 0.05)))
-  }));
-  if (!active.length) return { meses: 0, totalInteresCents: 0, orden: [], supuesto: 'No hay deudas activas.' };
+  const active = deudas.filter(x => Number(x.saldoPendienteCents || 0) > 0).map(x => {
+    const dm = getDebtMetrics(x);
+    return {
+      id: x.id, nombre: x.nombre, balance: Number(x.saldoPendienteCents),
+      apr: Number(x.tasaAnual || 0),
+      minPay: Math.max(100, dm.equivalenteMensualCents || Number(x.pagoMinimoCents || Math.ceil(Number(x.saldoPendienteCents) * 0.1))),
+      diasParaVencer: dm.diasParaVencer,
+      tiempoCorto: dm.tiempoRestanteCorto
+    };
+  });
+  if (!active.length) return { meses: 0, textoPlazo: '0 días', totalInteresCents: 0, orden: [], supuesto: 'No hay deudas activas.' };
+
+  // Si todas las deudas tienen plazo <= 45 días y 0% tasa, reporta días exactos sin inflar a meses
+  const allShort = active.every(x => x.diasParaVencer !== null && x.diasParaVencer <= 45 && x.apr === 0);
+  if (allShort && Number(extraMonthlyCents || 0) === 0) {
+    const maxDays = Math.max(1, ...active.map(x => Math.max(1, x.diasParaVencer)));
+    return {
+      meses: 1,
+      textoPlazo: maxDays < 14 ? `${maxDays} día(s)` : `${Math.ceil(maxDays / 7)} semana(s) (${maxDays} días)`,
+      totalInteresCents: 0,
+      orden: active.sort((a, b) => (a.diasParaVencer || 999) - (b.diasParaVencer || 999)).map((x, idx) => ({ posicion: idx + 1, nombre: x.nombre, apr: x.apr, mesesLiquidacion: x.tiempoCorto })),
+      supuesto: 'Cálculo exacto basado en las fechas límite de tus deudas a corto plazo.'
+    };
+  }
 
   const order = [...active].sort((a, b) => method === 'avalancha' ? (b.apr - a.apr || a.balance - b.balance) : (a.balance - b.balance || b.apr - a.apr));
   let meses = 0, totalInteresCents = 0;
@@ -1044,10 +1374,11 @@ function simulateDebtPlan(deudas, extraMonthlyCents = 0, method = 'avalancha') {
       if (debt.balance <= 0 && !finishMap[debt.id]) finishMap[debt.id] = meses;
     }
   }
+  const textoPlazo = meses === 1 ? '1 mes (o menos)' : `${meses} meses`;
   return {
-    meses, totalInteresCents,
+    meses, textoPlazo, totalInteresCents,
     orden: order.map((x, idx) => ({ posicion: idx + 1, nombre: x.nombre, apr: x.apr, mesesLiquidacion: finishMap[x.id] || meses })),
-    supuesto: `Supuesto: tasas fijas sin cargos nuevos, mínimos + ${fmtCents(extraMonthlyCents)} extra/mes (${method === 'avalancha' ? 'Avalancha' : 'Bola de Nieve'}).`
+    supuesto: `Supuesto: tasas fijas sin cargos nuevos, cuotas programadas + ${fmtCents(extraMonthlyCents)} extra/mes (${method === 'avalancha' ? 'Avalancha' : 'Bola de Nieve'}).`
   };
 }
 
@@ -1125,7 +1456,7 @@ function getCalendarEvents(d, yearOpt = null, monthOpt = null) {
     });
   });
 
-  // 2. Pagos recurrentes y suscripciones (Netflix, Spotify, Luz, Internet, etc.) proyectados al mes elegido
+  // 2. Pagos recurrentes y suscripciones (Netflix, Spotify, Luz, Internet, etc.)
   d.recurrentes.filter(r => r.activo).forEach(r => {
     const dates = getRecurringDatesInMonth(r, y, m);
     dates.forEach((f, idx) => {
@@ -1146,21 +1477,25 @@ function getCalendarEvents(d, yearOpt = null, monthOpt = null) {
     });
   });
 
-  // 3. Deudas y MSI activos
+  // 3. Deudas y MSI activos — respetando plazo exacto, fecha límite y frecuencia
   d.deudas.filter(x => x.saldoPendienteCents > 0).forEach(x => {
-    const dia = x.diaLimite || parseDiaNum(x.proximoPago);
-    const fecha = `${y}-${mm}-${String(Math.min(dia, last)).padStart(2, '0')}`;
-    const abonoMes = (x.abonos || []).some(a => (a.fecha || '').startsWith(targetYm));
-    events.push({
-      id: `deuda_${x.id}`,
-      refId: x.id,
-      fecha,
-      titulo: `Deuda: ${x.nombre}`,
-      etiquetaCorta: String(x.nombre || 'Deuda').slice(0, 10),
-      tipo: 'deuda',
-      categoria: 'Deuda',
-      montoCents: x.pagoMinimoCents,
-      realizado: abonoMes
+    const debtDates = getDebtDatesInMonth(x, y, m);
+    debtDates.forEach((dd, idx) => {
+      const abonoEnFecha = (x.abonos || []).some(a => a.fecha === dd.fecha || (x.frecuenciaPago === 'mensual' && (a.fecha || '').startsWith(targetYm)));
+      const shortName = String(x.nombre || 'Deuda').slice(0, 7);
+      const shortTag = dd.cuotaLabel === 'Pago único' ? `Vence ${shortName}` : `${shortName} ${dd.cuotaLabel}`;
+      events.push({
+        id: `deuda_${x.id}_${idx}`,
+        refId: x.id,
+        fecha: dd.fecha,
+        titulo: `${x.nombre} (${dd.cuotaLabel})`,
+        etiquetaCorta: shortTag.slice(0, 12),
+        tipo: 'deuda',
+        categoria: 'Deuda',
+        frecuencia: x.frecuenciaPago || 'mensual',
+        montoCents: dd.montoCents,
+        realizado: abonoEnFecha
+      });
     });
   });
 
@@ -1205,26 +1540,77 @@ function getCalendarEvents(d, yearOpt = null, monthOpt = null) {
   return events.sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
 }
 
-function getCalendarMonthSummary(events) {
+function getUpcomingPaymentsRadar(d, daysAhead = 14) {
+  const now = new Date();
+  const todayStr = hoy();
+  const limitDate = new Date(now.getTime() + daysAhead * 86400000);
+  const limitStr = `${limitDate.getFullYear()}-${String(limitDate.getMonth() + 1).padStart(2, '0')}-${String(limitDate.getDate()).padStart(2, '0')}`;
+  const pastLimit = new Date(now.getTime() - 7 * 86400000);
+  const pastStr = `${pastLimit.getFullYear()}-${String(pastLimit.getMonth() + 1).padStart(2, '0')}-${String(pastLimit.getDate()).padStart(2, '0')}`;
+
+  // Une mes actual + mes siguiente (para no cortar eventos cuando es fin de mes)
+  const evCur = getCalendarEvents(d, now.getFullYear(), now.getMonth());
+  const nextM = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  const evNext = getCalendarEvents(d, nextM.getFullYear(), nextM.getMonth());
+  const seen = new Set();
+  const all = [...evCur, ...evNext].filter(e => {
+    if (seen.has(e.id)) return false;
+    seen.add(e.id);
+    return !e.realizado && e.tipo !== 'nomina' && e.fecha >= pastStr && e.fecha <= limitStr;
+  });
+
+  return all.sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+}
+
+function getCalendarMonthSummary(events, d = null) {
+  const todayStr = hoy();
+  const incomes = events.filter(e => e.tipo === 'nomina');
   const outflows = events.filter(e => e.tipo !== 'nomina' && e.tipo !== 'corte_tc');
-  let totalPagosCents = 0, pagadoCents = 0, pendienteCents = 0;
+
+  let ingresosMesCents = 0, totalPagosCents = 0, pagadoCents = 0, pendienteCents = 0;
   let q1Cents = 0, q1Count = 0, q2Cents = 0, q2Count = 0;
-  let subsCents = 0, subsCount = 0;
+  let q1IngCents = 0, q2IngCents = 0;
+  let subsCents = 0, subsCount = 0, deudasCents = 0, deudasCount = 0;
+  let urgentesCount = 0, vencidosCount = 0;
+
+  incomes.forEach(e => {
+    const amt = Number(e.montoCents || 0);
+    const day = parseInt((e.fecha || '0000-00-15').slice(8, 10), 10);
+    ingresosMesCents += amt;
+    if (day <= 15) q1IngCents += amt;
+    else q2IngCents += amt;
+  });
 
   outflows.forEach(e => {
     const amt = Number(e.montoCents || 0);
     const day = parseInt((e.fecha || '0000-00-15').slice(8, 10), 10);
     totalPagosCents += amt;
     if (e.realizado) pagadoCents += amt;
-    else pendienteCents += amt;
+    else {
+      pendienteCents += amt;
+      const diff = daysBetweenDates(todayStr, e.fecha);
+      if (diff < 0) vencidosCount++;
+      else if (diff <= 5) urgentesCount++;
+    }
 
     if (day <= 15) { q1Cents += amt; q1Count++; }
     else { q2Cents += amt; q2Count++; }
 
     if (e.tipo === 'suscripcion') { subsCents += amt; subsCount++; }
+    if (e.tipo === 'deuda') { deudasCents += amt; deudasCount++; }
   });
 
-  return { totalPagosCents, pagadoCents, pendienteCents, q1Cents, q1Count, q2Cents, q2Count, subsCents, subsCount };
+  const ingFallback = d ? Number(d.config.ingresoMensualCents || 0) : 0;
+  const ingRef = ingresosMesCents > 0 ? ingresosMesCents : ingFallback;
+  const balanceProyectadoCents = ingRef - totalPagosCents;
+  const q1BalanceCents = (q1IngCents || Math.round(ingRef / 2)) - q1Cents;
+  const q2BalanceCents = (q2IngCents || Math.round(ingRef / 2)) - q2Cents;
+
+  return {
+    ingresosMesCents: ingRef, totalPagosCents, pagadoCents, pendienteCents, balanceProyectadoCents,
+    q1Cents, q1Count, q1BalanceCents, q2Cents, q2Count, q2BalanceCents,
+    subsCents, subsCount, deudasCents, deudasCount, urgentesCount, vencidosCount
+  };
 }
 
 function getAnalytics(d) {
