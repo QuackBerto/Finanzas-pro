@@ -141,16 +141,19 @@ function renderInicio() {
           <div class="flex items-center gap-2 flex-wrap">
             <span class="text-[11px] uppercase tracking-wider font-bold text-muted">Dinero Real en tus Cuentas</span>
             <div class="inline-flex rounded-lg fp-soft p-0.5 text-[10px]">
-              <button onclick="setPeriodMode('quincenal')" class="px-2.5 py-0.5 rounded-md font-bold ${ui.periodMode === 'quincenal' ? 'bg-vio text-white' : 'text-muted'}">Quincena</button>
-              <button onclick="setPeriodMode('mensual')" class="px-2.5 py-0.5 rounded-md font-bold ${ui.periodMode === 'mensual' ? 'bg-vio text-white' : 'text-muted'}">Mes</button>
+              <button onclick="setPeriodMode('semanal')" class="px-2 py-0.5 rounded-md font-bold ${ui.periodMode === 'semanal' ? 'bg-vio text-white' : 'text-muted'}">Semana</button>
+              <button onclick="setPeriodMode('quincenal')" class="px-2 py-0.5 rounded-md font-bold ${ui.periodMode === 'quincenal' ? 'bg-vio text-white' : 'text-muted'}">Quincena</button>
+              <button onclick="setPeriodMode('mensual')" class="px-2 py-0.5 rounded-md font-bold ${ui.periodMode === 'mensual' ? 'bg-vio text-white' : 'text-muted'}">Mes</button>
             </div>
           </div>
           <p class="text-3xl sm:text-4xl font-black tracking-tight tabular-nums ${s.activosCents < 0 ? 'text-neg' : ''}">${fmtCents(s.activosCents)}</p>
-          ${s.ahorroAcumuladoCents > 0 ? `
-            <p class="text-[11px] text-muted tabular-nums">
-              Libre para gastar: <strong class="${isNegDisp ? 'text-neg' : 'text-pos'}">${fmtCents(s.dineroDisponibleCents)}</strong> • Apartado en metas: <strong class="text-vio">${fmtCents(s.ahorroAcumuladoCents, false)}</strong>
-            </p>
-          ` : ''}
+          <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted tabular-nums">
+            <span>Cuentas: <strong style="color:var(--text-main);">${fmtCents(s.bancosCents, false)}</strong></span>
+            <span>Efectivo: <strong style="color:var(--text-main);">${fmtCents(s.efectivoCents, false)}</strong></span>
+            ${s.ahorroAcumuladoCents > 0 ? `<span>Libre: <strong class="${isNegDisp ? 'text-neg' : 'text-pos'}">${fmtCents(s.dineroDisponibleCents, false)}</strong></span>` : ''}
+            ${s.pasivosTCCents > 0 ? `<span>Deuda TC: <strong class="text-neg">${fmtCents(s.pasivosTCCents, false)}</strong></span>` : ''}
+            ${s.creditoDisponibleTotalCents > 0 ? `<span>Créd. disp.: <strong class="text-vio">${fmtCents(s.creditoDisponibleTotalCents, false)}</strong></span>` : ''}
+          </div>
           <p class="text-xs text-muted">
             Margen seguro: <strong class="text-pos tabular-nums">${fmtCents(s.gastoDiarioPermitidoCents)}/día</strong> por ${s.diasHastaPago} día(s) hasta el ${s.proxPagoTexto}
           </p>
@@ -167,11 +170,11 @@ function renderInicio() {
 
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
         <div onclick="navigate('movimientos')" class="fp-soft p-3 cursor-pointer tap">
-          <span class="text-[10px] uppercase font-bold text-muted block">Ingresos (${s.mode === 'quincenal' ? 'Quincena' : 'Mes'})</span>
+          <span class="text-[10px] uppercase font-bold text-muted block">Ingresos (${s.mode === 'semanal' ? 'Semana' : s.mode === 'quincenal' ? 'Quincena' : 'Mes'})</span>
           <strong class="text-base font-black text-pos tabular-nums">${fmtCents(s.ingresosPeriodoCents)}</strong>
         </div>
         <div onclick="navigate('movimientos')" class="fp-soft p-3 cursor-pointer tap">
-          <span class="text-[10px] uppercase font-bold text-muted block">Gastos (${s.mode === 'quincenal' ? 'Quincena' : 'Mes'})</span>
+          <span class="text-[10px] uppercase font-bold text-muted block">Gastos (${s.mode === 'semanal' ? 'Semana' : s.mode === 'quincenal' ? 'Quincena' : 'Mes'})</span>
           <strong class="text-base font-black text-neg tabular-nums">${fmtCents(s.gastosPeriodoCents)}</strong>
         </div>
         <div onclick="navigate('ahorro')" class="fp-soft p-3 cursor-pointer tap">
@@ -623,8 +626,11 @@ function renderTarjetas() {
   const renderCardTile = (c) => {
     const meta = ACCOUNT_TYPES[c.tipo] || ACCOUNT_TYPES.debito;
     const isTC = c.tipo === 'credito';
-    const dispTC = isTC && c.limiteCreditoCents > 0 ? Math.max(0, c.limiteCreditoCents - c.saldoCents) : 0;
-    const usoTC = isTC && c.limiteCreditoCents > 0 ? Math.min(100, Math.round((c.saldoCents / c.limiteCreditoCents) * 100)) : 0;
+    const deudaTC = isTC ? Math.max(0, Number(c.saldoCents || 0)) : 0;
+    const favorTC = isTC ? Math.max(0, -Number(c.saldoCents || 0)) : 0;
+    const dispTC = isTC && c.limiteCreditoCents > 0 ? Math.max(0, Number(c.limiteCreditoCents || 0) - Number(c.saldoCents || 0)) : 0;
+    const usoTC = isTC && c.limiteCreditoCents > 0 ? Math.min(100, Math.round((deudaTC / c.limiteCreditoCents) * 100)) : 0;
+    const lastMov = (db.movimientos || []).find(m => Number(m.cuentaId) === Number(c.id) || Number(m.cuentaDestinoId) === Number(c.id));
     const ym = getAccountYieldMetrics(c);
     const pctOwn = (!isTC && totalPosOwn > 0 && c.saldoCents > 0) ? Math.round((c.saldoCents / totalPosOwn) * 100) : 0;
     const cardClass = isTC ? 'fp-credit-card' : ym.activa ? 'fp-yield-card' : 'fp-bank-card';
@@ -647,11 +653,12 @@ function renderTarjetas() {
         </div>
 
         <div>
-          <span class="text-[10px] uppercase font-bold text-muted block">${isTC ? 'Deuda actual en tarjeta' : 'Dinero disponible en esta cuenta'}</span>
-          <p class="text-3xl font-black mt-0.5 tabular-nums ${isTC && c.saldoCents > 0 ? 'text-neg' : ''}">${fmtCents(c.saldoCents)}</p>
+          <span class="text-[10px] uppercase font-bold text-muted block">${isTC ? (favorTC > 0 ? 'Saldo a favor en tarjeta' : 'Deuda actual en tarjeta') : 'Dinero disponible en esta cuenta'}</span>
+          <p class="text-3xl font-black mt-0.5 tabular-nums ${isTC ? (favorTC > 0 ? 'text-pos' : deudaTC > 0 ? 'text-neg' : '') : ''}">${isTC ? (favorTC > 0 ? '+' + fmtCents(favorTC) : fmtCents(deudaTC)) : fmtCents(c.saldoCents)}</p>
           ${isTC ? `<p class="text-[11px] text-muted mt-1">Crédito disponible: <strong style="color:var(--text-main);">${fmtCents(dispTC)}</strong> • Corte día ${c.diaCorte || 15} / Pago día ${c.diaPago || 5}</p>`
             : ym.activa ? `<p class="text-[11px] text-pos font-semibold mt-1">Genera aprox. +${fmtCents(ym.mensualCents)}/mes (+${fmtCents(ym.anualSoloSaldoCents)}/año)</p>`
-            : `<p class="text-[11px] text-muted mt-1">Tasa 0% • Saldo inicial base: ${fmtCents(c.saldoInicialCents)}</p>`}
+            : `<p class="text-[11px] text-muted mt-1">Tasa 0%${lastMov ? ' • Últ. mov: ' + esc(lastMov.fecha) : ''}</p>`}
+          ${c.ultimaConciliacion ? `<p class="text-[10px] text-muted mt-0.5"><i class="fa-solid fa-check-double text-pos mr-1"></i>Conciliada el ${esc(c.ultimaConciliacion)}</p>` : ''}
         </div>
 
         ${isTC && c.limiteCreditoCents > 0 ? `
@@ -1002,44 +1009,73 @@ function renderDetailedMovRows(list) {
   const typeBadges = {
     gasto: { lb: 'Gasto', cls: 'bg-neg-soft text-neg' },
     ingreso: { lb: 'Ingreso', cls: 'bg-pos-soft text-pos' },
+    reembolso: { lb: 'Reembolso', cls: 'bg-pos-soft text-pos' },
     transferencia: { lb: 'Transferencia', cls: 'bg-vio-soft text-vio' },
     pago_tarjeta: { lb: 'Pago TC', cls: 'bg-vio-soft text-vio' },
     pago_deuda: { lb: 'Abono deuda', cls: 'bg-warn-soft text-warn' },
-    ajuste: { lb: 'Ajuste', cls: 'fp-soft text-muted' }
+    ajuste: { lb: 'Conciliación', cls: 'fp-soft text-muted' }
   };
-  return list.map(m => {
-    const b = typeBadges[m.tipo] || typeBadges.gasto;
-    const isIn = m.tipo === 'ingreso', isOut = m.tipo === 'gasto' || m.tipo === 'pago_deuda';
-    const col = isIn ? 'text-pos' : isOut ? 'text-neg' : 'text-vio';
-    const sign = isIn ? '+' : isOut ? '-' : '⇄ ';
-    const destTxt = m.cuentaDestinoId ? ` → ${esc(getAccountName(m.cuentaDestinoId))}` : '';
-    const isOpen = ui.detailMovId === m.id;
+
+  const todayStr = hoy();
+  const yest = new Date(); yest.setDate(yest.getDate() - 1);
+  const yestStr = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, '0')}-${String(yest.getDate()).padStart(2, '0')}`;
+
+  const groups = [];
+  const byDate = new Map();
+  list.forEach(m => {
+    const f = m.fecha || todayStr;
+    if (!byDate.has(f)) { const arr = []; byDate.set(f, arr); groups.push([f, arr]); }
+    byDate.get(f).push(m);
+  });
+
+  return groups.map(([f, items]) => {
+    const dayLabel = f === todayStr ? 'Hoy' : f === yestStr ? 'Ayer' : new Date(f + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' });
+    const dayGas = items.filter(x => x.tipo === 'gasto').reduce((a, b) => a + Number(b.montoCents || 0), 0);
+    const dayIng = items.filter(x => x.tipo === 'ingreso').reduce((a, b) => a + Number(b.montoCents || 0), 0);
     return `
-      <div class="py-3 space-y-2">
-        <div class="flex justify-between items-center gap-2">
-          <div onclick="ui.detailMovId=(ui.detailMovId===${m.id}?null:${m.id});render()" class="flex items-center gap-3 min-w-0 cursor-pointer flex-1">
-            <div class="w-9 h-9 rounded-xl fp-soft flex items-center justify-center text-muted shrink-0"><i class="fa-solid ${getCatIcon(m.categoria)}"></i></div>
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <strong class="truncate">${esc(m.descripcion)}</strong>
-                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${b.cls}">${b.lb}</span>
-              </div>
-              <p class="text-[11px] text-muted truncate">${esc(m.fecha)} • ${esc(m.categoria)}${m.subcategoria ? ' / ' + esc(m.subcategoria) : ''} • ${esc(getAccountName(m.cuentaId))}${destTxt}</p>
-            </div>
-          </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <strong class="tabular-nums ${col} text-sm mr-1">${sign}${fmtCents(m.montoCents)}</strong>
-            <button onclick="openMovModal('${m.tipo}', ${m.id})" class="tap w-7 h-7 rounded-lg fp-soft text-muted hover:text-vio" title="Editar"><i class="fa-solid fa-pen text-[11px]"></i></button>
-            <button onclick="duplicateMovement(${m.id})" class="tap w-7 h-7 rounded-lg fp-soft text-muted hover:text-pos" title="Duplicar"><i class="fa-regular fa-copy text-[11px]"></i></button>
-            <button onclick="confirmDeleteMovement(${m.id})" class="tap w-7 h-7 rounded-lg fp-soft text-muted hover:text-neg" title="Eliminar"><i class="fa-solid fa-trash text-[11px]"></i></button>
-          </div>
+      <div class="pt-3 first:pt-1">
+        <div class="flex justify-between items-center pb-1.5 mb-1 border-b border-fp text-[10px] uppercase tracking-wider font-extrabold text-muted">
+          <span>${esc(dayLabel)} <span class="font-normal">(${items.length})</span></span>
+          <span class="tabular-nums">${dayIng > 0 ? `<span class="text-pos mr-2">+${fmtCents(dayIng, false)}</span>` : ''}${dayGas > 0 ? `<span class="text-neg">-${fmtCents(dayGas, false)}</span>` : ''}</span>
         </div>
-        ${isOpen ? `<div class="fp-soft p-3 text-[11px] flex flex-wrap justify-between gap-2 text-muted"><span><strong>Cuenta:</strong> ${esc(getAccountName(m.cuentaId))}${destTxt}</span><span><strong>Nota:</strong> ${esc(m.nota || 'Sin notas')}</span></div>` : ''}
+        <div class="fp-divider">
+          ${items.map(m => {
+            const b = typeBadges[m.tipo] || typeBadges.gasto;
+            const isIn = m.tipo === 'ingreso' || m.tipo === 'reembolso' || (m.tipo === 'ajuste' && m.direccion !== 'negativo');
+            const isOut = m.tipo === 'gasto' || m.tipo === 'pago_deuda' || (m.tipo === 'ajuste' && m.direccion === 'negativo');
+            const col = isIn ? 'text-pos' : isOut ? 'text-neg' : 'text-vio';
+            const sign = isIn ? '+' : isOut ? '-' : '⇄ ';
+            const destTxt = m.cuentaDestinoId ? ` → ${esc(getAccountName(m.cuentaDestinoId))}` : '';
+            const isOpen = ui.detailMovId === m.id;
+            return `
+              <div class="py-2.5 space-y-2">
+                <div class="flex justify-between items-center gap-2">
+                  <div onclick="ui.detailMovId=(ui.detailMovId===${m.id}?null:${m.id});render()" class="flex items-center gap-3 min-w-0 cursor-pointer flex-1">
+                    <div class="w-9 h-9 rounded-xl fp-soft flex items-center justify-center text-muted shrink-0"><i class="fa-solid ${getCatIcon(m.categoria)}"></i></div>
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <strong class="truncate">${esc(m.descripcion)}</strong>
+                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${b.cls}">${b.lb}</span>
+                      </div>
+                      <p class="text-[11px] text-muted truncate">${esc(m.categoria)}${m.subcategoria ? ' / ' + esc(m.subcategoria) : ''} • ${esc(getAccountName(m.cuentaId))}${destTxt}</p>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <strong class="tabular-nums ${col} text-sm mr-1">${sign}${fmtCents(m.montoCents)}</strong>
+                    <button onclick="openMovModal('${m.tipo}', ${m.id})" class="tap w-7 h-7 rounded-lg fp-soft text-muted hover:text-vio" title="Editar"><i class="fa-solid fa-pen text-[11px]"></i></button>
+                    <button onclick="duplicateMovement(${m.id})" class="tap w-7 h-7 rounded-lg fp-soft text-muted hover:text-pos" title="Duplicar"><i class="fa-regular fa-copy text-[11px]"></i></button>
+                    <button onclick="confirmDeleteMovement(${m.id})" class="tap w-7 h-7 rounded-lg fp-soft text-muted hover:text-neg" title="Eliminar"><i class="fa-solid fa-trash text-[11px]"></i></button>
+                  </div>
+                </div>
+                ${isOpen ? `<div class="fp-soft p-3 text-[11px] flex flex-wrap justify-between gap-2 text-muted"><span><strong>Fecha:</strong> ${esc(m.fecha)} • <strong>Cuenta:</strong> ${esc(getAccountName(m.cuentaId))}${destTxt}</span><span><strong>Nota:</strong> ${esc(m.nota || 'Sin notas')}</span></div>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
       </div>
     `;
   }).join('');
 }
-
 
 // ==================== 4. CALENDARIO DE PAGOS (VISTA DIRECTA) ====================
 function renderCalendario() {

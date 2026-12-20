@@ -116,13 +116,17 @@ async function testAIConnection() {
   }
 }
 
+let syncRetryCount = 0;
+
 function saveDB(immediate = false) {
   recalculateAll(db);
+  db.dbVersion = Number(db.dbVersion || 1) + 1;
   db._updatedAt = Date.now();
   localStorage.setItem(CACHE_KEY, JSON.stringify(db));
 
   const q = getSyncQueue();
-  q.push({ ts: db._updatedAt });
+  const opId = 'op_' + db._updatedAt + '_' + Math.random().toString(36).slice(2, 7);
+  q.push({ opId, ts: db._updatedAt });
   setSyncQueue(q);
 
   if (!navigator.onLine || API_URL.includes('TU_ID_AQUI')) {
@@ -131,39 +135,56 @@ function saveDB(immediate = false) {
   }
   updateSyncBadge(immediate ? 'saving' : 'queued');
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => flushOfflineQueue(false), immediate ? 80 : 2000);
+  syncTimer = setTimeout(() => flushOfflineQueue(false), immediate ? 80 : 1800);
 }
 
 async function flushOfflineQueue(showNotice = false) {
-  const q = getSyncQueue();
-  if (!q.length || isFlushing) return true;
+  const qSnapshot = getSyncQueue();
+  if (!qSnapshot.length || isFlushing) return true;
   if (!navigator.onLine || API_URL.includes('TU_ID_AQUI') || (hasPin && !sessionToken)) {
     updateSyncBadge('offline');
     return false;
   }
+  const sentOpIds = new Set(qSnapshot.map(item => item.opId || String(item.ts)));
   isFlushing = true;
   updateSyncBadge('saving');
   try {
-    const res = await apiCall('POST', { action: 'save', payload: JSON.stringify(db) });
+    const res = await apiCall('POST', { action: 'save', payload: JSON.stringify(db), dbVersion: Number(db.dbVersion || 1) });
     if (res.locked) { isFlushing = false; showLock(); return false; }
     if (res.ok) {
-      setSyncQueue([]);
+      syncRetryCount = 0;
+      const remaining = getSyncQueue().filter(item => !sentOpIds.has(item.opId || String(item.ts)));
+      setSyncQueue(remaining);
       setSheetLink(res.sheetUrl);
       if (res.merged && res.data) {
         try {
-          db = normalizeDB(JSON.parse(res.data));
+          db = mergeDatabases(db, JSON.parse(res.data));
           localStorage.setItem(CACHE_KEY, JSON.stringify(db));
           render();
         } catch {}
+      } else if (res.dbVersion) {
+        db.dbVersion = Math.max(Number(db.dbVersion || 1), Number(res.dbVersion));
+        localStorage.setItem(CACHE_KEY, JSON.stringify(db));
+      }
+      isFlushing = false;
+      if (remaining.length > 0) {
+        updateSyncBadge('queued');
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(() => flushOfflineQueue(false), 300);
+        return true;
       }
       updateSyncBadge('ok', 'Sheets OK ' + (res.timestamp || ''));
-      if (showNotice) toast(res.merged ? 'Sincronizado y fusionado con Telegram/Sheets' : 'Cambios sincronizados en Google Sheets');
-      isFlushing = false;
+      if (showNotice) toast(res.merged ? 'Sincronizado y fusionado sin pérdidas' : 'Cambios sincronizados en Google Sheets');
       return true;
     }
     updateSyncBadge('offline');
   } catch {
     updateSyncBadge('offline');
+    if (syncRetryCount < 3 && navigator.onLine) {
+      syncRetryCount++;
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => flushOfflineQueue(false), syncRetryCount * 4000);
+    }
   }
   isFlushing = false;
   return false;

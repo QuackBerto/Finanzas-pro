@@ -826,7 +826,7 @@ function renderMobileMenuHtml() {
   return `
     <div class="flex justify-between items-center mb-4">
       <div>
-        <span class="text-[10px] uppercase font-extrabold text-vio tracking-wider">Finanzas Pro 7.0</span>
+        <span class="text-[10px] uppercase font-extrabold text-vio tracking-wider">Finanzas Pro 7.1</span>
         <h3 class="text-base font-extrabold">Todas las Secciones</h3>
       </div>
       <button onclick="closeMobileMenu()" class="tap w-8 h-8 rounded-full fp-soft text-muted">✕</button>

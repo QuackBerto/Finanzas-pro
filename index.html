@@ -8,14 +8,14 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Finanzas Pro">
   <meta name="theme-color" content="#090C12">
-  <title>Finanzas Pro 7.0</title>
+  <title>Finanzas Pro 7.1</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="css/theme.css?v=7.0">
+  <link rel="stylesheet" href="css/theme.css?v=7.1">
 </head>
 <body class="min-h-screen overflow-x-hidden">
 
@@ -179,7 +179,7 @@
         </div>
         <div>
           <h1 class="font-extrabold text-sm tracking-tight leading-tight">Finanzas Pro</h1>
-          <span class="text-[10px] text-pos font-bold uppercase tracking-wider">v7.0 • Cero Fricción</span>
+          <span class="text-[10px] text-pos font-bold uppercase tracking-wider">v7.1 • Fintech Pro</span>
         </div>
       </div>
 
@@ -235,19 +235,19 @@
     </div>
   </div>
 
-  <!-- BOTÓN FLOTANTE RAPID-ADD MÓVIL -->
-  <button onclick="openMovModal('gasto')" class="lg:hidden fixed right-4 bottom-20 z-30 tap w-14 h-14 rounded-2xl fp-btn-primary shadow-2xl flex items-center justify-center text-xl no-print" title="Registrar movimiento rápido">
-    <i class="fa-solid fa-plus"></i>
-  </button>
 
-  <!-- NAVEGACIÓN INFERIOR MÓVIL (ACCESO DIRECTO + MENÚ COMPLETO) -->
+
+  <!-- NAVEGACIÓN INFERIOR MÓVIL (5 APARTADOS FINTECH — USO CON UNA MANO) -->
   <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-30 fp-bottom-nav pt-1.5 px-1 no-print">
-    <div class="grid grid-cols-5 items-center text-center">
+    <div class="grid grid-cols-5 items-end text-center">
       <button onclick="navigate('inicio')" data-mob="inicio" class="mob-btn tap text-vio flex flex-col items-center py-1"><i class="fa-solid fa-house text-base"></i><span class="text-[10px] font-bold mt-0.5">Inicio</span></button>
-      <button onclick="navigate('tarjetas')" data-mob="tarjetas" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-wallet text-base"></i><span class="text-[10px] mt-0.5">Tarjetas</span></button>
-      <button onclick="navigate('calendario')" data-mob="calendario" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-regular fa-calendar-days text-base"></i><span class="text-[10px] mt-0.5">Pagos</span></button>
       <button onclick="navigate('movimientos')" data-mob="movimientos" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-right-left text-base"></i><span class="text-[10px] mt-0.5">Movs</span></button>
-      <button onclick="openMobileMenu()" data-mob="menu" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-grip text-base"></i><span class="text-[10px] mt-0.5">Menú</span></button>
+      <button onclick="openMovModal('gasto')" class="tap flex flex-col items-center -mt-3 pb-1" title="Registrar movimiento rápido">
+        <span class="w-11 h-11 rounded-2xl fp-btn-primary shadow-lg flex items-center justify-center text-base"><i class="fa-solid fa-plus"></i></span>
+        <span class="text-[10px] font-bold text-vio mt-0.5">Añadir</span>
+      </button>
+      <button onclick="navigate('presupuesto')" data-mob="presupuesto" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-sliders text-base"></i><span class="text-[10px] mt-0.5">Presup.</span></button>
+      <button onclick="openMobileMenu()" data-mob="menu" class="mob-btn tap text-muted flex flex-col items-center py-1"><i class="fa-solid fa-ellipsis text-base"></i><span class="text-[10px] mt-0.5">Más</span></button>
     </div>
   </nav>
 
@@ -263,12 +263,12 @@
       window._fpErr((e.message || 'Error JS') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
     });
   </script>
-  <script src="js/engine.js?v=7.0" onerror="window._fpErr('Falta subir js/engine.js')"></script>
-  <script src="js/sync.js?v=7.0" onerror="window._fpErr('Falta subir js/sync.js')"></script>
-  <script src="js/views-core.js?v=7.0" onerror="window._fpErr('Falta subir js/views-core.js')"></script>
-  <script src="js/views-extra.js?v=7.0" onerror="window._fpErr('Falta subir js/views-extra.js')"></script>
-  <script src="js/wizards.js?v=7.0" onerror="window._fpErr('Falta subir js/wizards.js')"></script>
-  <script src="js/app.js?v=7.0" onerror="window._fpErr('Falta subir js/app.js')"></script>
+  <script src="js/engine.js?v=7.1" onerror="window._fpErr('Falta subir js/engine.js')"></script>
+  <script src="js/sync.js?v=7.1" onerror="window._fpErr('Falta subir js/sync.js')"></script>
+  <script src="js/views-core.js?v=7.1" onerror="window._fpErr('Falta subir js/views-core.js')"></script>
+  <script src="js/views-extra.js?v=7.1" onerror="window._fpErr('Falta subir js/views-extra.js')"></script>
+  <script src="js/wizards.js?v=7.1" onerror="window._fpErr('Falta subir js/wizards.js')"></script>
+  <script src="js/app.js?v=7.1" onerror="window._fpErr('Falta subir js/app.js')"></script>
   <script>
     setTimeout(function() {
       var r = document.getElementById('viewRoot');

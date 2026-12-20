@@ -1231,8 +1231,16 @@ function applyBalanceCheckin() {
       });
       createdIds.push(movId);
     } else {
-      c.saldoInicialCents = Number(c.saldoInicialCents || 0) + ch.diffCents;
+      const movId = uid();
+      db.movimientos.unshift({
+        id: movId, fecha: hoy(), tipo: 'ajuste',
+        direccion: ch.diffCents > 0 ? 'positivo' : 'negativo',
+        montoCents: Math.abs(ch.diffCents), categoria: 'Otros', subcategoria: 'Conciliación',
+        descripcion: `Conciliación rápida (${c.nombre})`, cuentaId: c.id, cuentaDestinoId: null, nota: 'checkin-conciliacion'
+      });
+      createdIds.push(movId);
     }
+    c.ultimaConciliacion = hoy();
   });
 
   db.config.ultimoCheckinFecha = hoy();

@@ -196,7 +196,7 @@ function fillBankAcctPreset(nombre, tipo, tasa) {
 }
 
 function setPeriodMode(mode) {
-  ui.periodMode = mode === 'mensual' ? 'mensual' : 'quincenal';
+  ui.periodMode = ['semanal', 'quincenal', 'mensual'].includes(mode) ? mode : 'quincenal';
   db.config.periodoPresupuesto = ui.periodMode;
   saveDB();
   render();
@@ -226,7 +226,7 @@ function renderNav() {
   const cfgBtn = document.getElementById('deskConfigBtn');
   if (cfgBtn) cfgBtn.className = `fp-nav-btn tap w-full flex items-center gap-3 px-3 py-2 text-xs ${ui.route === 'config' ? 'active' : ''}`;
 
-  const directMob = new Set(['inicio', 'tarjetas', 'calendario', 'movimientos']);
+  const directMob = new Set(['inicio', 'movimientos', 'presupuesto']);
   document.querySelectorAll('.mob-btn').forEach(b => {
     const key = b.dataset.mob;
     const act = key === 'menu' ? !directMob.has(ui.route) : key === ui.route;
@@ -1018,12 +1018,20 @@ function adjustAccountBalance(id) {
   const c = db.cuentas.find(x => x.id === Number(id)), targetCents = toCents(document.getElementById(`cuadreVal-${id}`)?.value);
   if (!c) return;
   const diff = targetCents - Number(c.saldoCents || 0);
-  if (diff === 0) { ui.cuadreAcctId = null; render(); return toast('Saldo ya cuadrado'); }
-  c.saldoInicialCents = Number(c.saldoInicialCents || 0) + diff;
+  c.ultimaConciliacion = hoy();
+  if (diff === 0) { ui.cuadreAcctId = null; saveDB(true); render(); return toast('Saldo ya cuadrado y conciliado'); }
+  const movId = uid();
+  db.movimientos.unshift({
+    id: movId, fecha: hoy(), tipo: 'ajuste',
+    direccion: diff > 0 ? 'positivo' : 'negativo',
+    montoCents: Math.abs(diff), categoria: 'Otros', subcategoria: 'Conciliación',
+    descripcion: `Conciliación de saldo (${c.nombre})`, cuentaId: c.id, cuentaDestinoId: null, nota: 'conciliacion'
+  });
   ui.cuadreAcctId = null;
-  logChange(db, 'Cuadre exacto', `${c.nombre} → ${fmtCents(targetCents)}`);
+  lastUndoIds = [movId];
+  logChange(db, 'Conciliación', `${c.nombre} → ${fmtCents(targetCents)} (${diff > 0 ? '+' : ''}${fmtCents(diff)})`);
   saveDB(true); render();
-  toast(`${c.nombre} cuadrada exactamente a ${fmtCents(targetCents)}`);
+  toast(`${c.nombre} conciliada a ${fmtCents(targetCents)}`, false, true);
 }
 
 function cleanDuplicateMovements() {

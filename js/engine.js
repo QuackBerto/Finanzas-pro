@@ -132,6 +132,8 @@ function advanceDateByFrequency(dateStr, freq) {
 function emptyDB() {
   return {
     version: 6,
+    dbVersion: 1,
+    _updatedAt: Date.now(),
     config: {
       moneda: 'MXN',
       tema: 'dark',
@@ -198,6 +200,7 @@ function emptyDB() {
     calendarioEventos: [],
     pendientesGmail: [],
     deletedMovIds: [],
+    tombstones: {},
     cortesSaldo: [],
     historialCambios: []
   };
@@ -234,7 +237,10 @@ function normalizeDB(raw) {
     if (!Array.isArray(d.recurrentes)) d.recurrentes = [];
     if (!Array.isArray(d.calendarioEventos)) d.calendarioEventos = [];
     if (!Array.isArray(d.pendientesGmail)) d.pendientesGmail = [];
+    if (!Number.isInteger(d.dbVersion) || d.dbVersion < 1) d.dbVersion = 1;
     if (!Array.isArray(d.deletedMovIds)) d.deletedMovIds = [];
+    if (!d.tombstones || typeof d.tombstones !== 'object') d.tombstones = {};
+    d.deletedMovIds.forEach(id => { if (id && !d.tombstones[String(id)]) d.tombstones[String(id)] = d._updatedAt || Date.now(); });
     if (!Array.isArray(d.cortesSaldo)) d.cortesSaldo = [];
     if (!d.config.gmailDesdeTs) d.config.gmailDesdeTs = Date.now();
     if (!Array.isArray(d.historialCambios)) d.historialCambios = [];
@@ -252,6 +258,7 @@ function normalizeDB(raw) {
       aporteMensualPlanCents: 0,
       diaCorte: 15,
       diaPago: 5,
+      ultimaConciliacion: '',
       ...c
     }));
     d.metas = d.metas.map(g => ({
@@ -404,21 +411,30 @@ function recalculateAccountBalancesOnly(d) {
     acctMap[c.id] = c;
   });
 
-  d.movimientos.forEach(m => {
-    const amt = Number(m.montoCents || 0);
+  // Orden cronológico determinista: independiente del orden de almacenamiento
+  const ordered = [...(d.movimientos || [])].sort((a, b) => {
+    const fc = String(a.fecha || '').localeCompare(String(b.fecha || ''));
+    return fc !== 0 ? fc : Number(a.id || 0) - Number(b.id || 0);
+  });
+
+  ordered.forEach(m => {
+    const amt = Math.max(0, Number(m.montoCents || 0));
     const src = acctMap[m.cuentaId];
     const dst = m.cuentaDestinoId ? acctMap[m.cuentaDestinoId] : null;
-    if (!src) return;
+    if (!src || amt === 0) return;
     const srcIsCredit = src.tipo === 'credito';
 
-    if (m.tipo === 'gasto') src.saldoCents += srcIsCredit ? amt : -amt;
-    else if (m.tipo === 'ingreso') src.saldoCents += srcIsCredit ? -amt : amt;
-    else if (m.tipo === 'transferencia') {
+    if (m.tipo === 'gasto') {
       src.saldoCents += srcIsCredit ? amt : -amt;
-      if (dst) dst.saldoCents += dst.tipo === 'credito' ? -amt : amt;
+    } else if (m.tipo === 'ingreso' || m.tipo === 'reembolso') {
+      src.saldoCents += srcIsCredit ? -amt : amt;
+    } else if (m.tipo === 'transferencia') {
+      src.saldoCents += srcIsCredit ? amt : -amt;
+      if (dst && dst.id !== src.id) dst.saldoCents += dst.tipo === 'credito' ? -amt : amt;
     } else if (m.tipo === 'pago_tarjeta') {
-      src.saldoCents -= amt;
-      if (dst) dst.saldoCents = Math.max(0, dst.saldoCents - amt);
+      src.saldoCents += srcIsCredit ? amt : -amt;
+      // Sin tope artificial en 0: excedentes de pago quedan como saldo a favor (negativo en TC)
+      if (dst && dst.id !== src.id) dst.saldoCents -= amt;
     } else if (m.tipo === 'pago_deuda') {
       src.saldoCents += srcIsCredit ? amt : -amt;
     } else if (m.tipo === 'ajuste') {
@@ -459,12 +475,16 @@ function logChange(d, accion, detalle) {
 
 // -------------------- FUSIÓN SEGURA MULTI-DISPOSITIVO (EVITA SOBRESCRIBIR TELEGRAM/IPHONE/PC) --------------------
 function trackDeletedMovIds(d, ids) {
+  if (!d.tombstones || typeof d.tombstones !== 'object') d.tombstones = {};
   if (!Array.isArray(d.deletedMovIds)) d.deletedMovIds = [];
+  const nowTs = Date.now();
   (ids || []).forEach(id => {
+    const k = String(id || '').trim();
+    if (!k) return;
+    d.tombstones[k] = nowTs;
     const n = Number(id);
     if (n && !d.deletedMovIds.includes(n)) d.deletedMovIds.unshift(n);
   });
-  if (d.deletedMovIds.length > 250) d.deletedMovIds.length = 250;
 }
 
 function mergeDatabases(localRaw, cloudRaw) {
@@ -478,22 +498,22 @@ function mergeDatabases(localRaw, cloudRaw) {
   const base = JSON.parse(JSON.stringify(cldTs >= locTs ? cld : loc));
   const other = cldTs >= locTs ? loc : cld;
 
-  // 1. Unión de IDs borrados intencionalmente (para que un borrado nunca resucite)
-  const delSet = new Set([
-    ...(loc.deletedMovIds || []).map(Number),
-    ...(cld.deletedMovIds || []).map(Number)
-  ]);
-  base.deletedMovIds = Array.from(delSet).slice(0, 250);
+  // 1. Unión persistente de tombstones (un movimiento eliminado nunca resucita al sincronizar)
+  const tomb = { ...(cld.tombstones || {}), ...(loc.tombstones || {}) };
+  (loc.deletedMovIds || []).forEach(id => { if (id && !tomb[String(id)]) tomb[String(id)] = locTs || Date.now(); });
+  (cld.deletedMovIds || []).forEach(id => { if (id && !tomb[String(id)]) tomb[String(id)] = cldTs || Date.now(); });
+  base.tombstones = tomb;
+  base.deletedMovIds = Object.keys(tomb).map(Number).filter(Boolean);
 
   // 2. Fusión de movimientos por ID (conserva lo registrado en Telegram, iPhone, Gmail y PC)
   const movMap = new Map();
   (base.movimientos || []).forEach(m => {
-    if (!delSet.has(Number(m.id))) movMap.set(Number(m.id), m);
+    if (!tomb[String(m.id)]) movMap.set(String(m.id), m);
   });
   (other.movimientos || []).forEach(m => {
-    const id = Number(m.id);
-    if (!delSet.has(id) && !movMap.has(id)) {
-      movMap.set(id, m);
+    const k = String(m.id);
+    if (!tomb[k] && !movMap.has(k)) {
+      movMap.set(k, m);
     }
   });
   base.movimientos = Array.from(movMap.values()).sort((a, b) => {
@@ -525,6 +545,7 @@ function mergeDatabases(localRaw, cloudRaw) {
     base.pendientesGmail = Array.from(pendMap.values());
   }
 
+  base.dbVersion = Math.max(Number(loc.dbVersion || 1), Number(cld.dbVersion || 1));
   base._updatedAt = Math.max(locTs, cldTs);
   return recalculateAll(base);
 }
@@ -557,6 +578,20 @@ function getPeriodRange(mode = 'quincenal', refDate = new Date()) {
   const lastDay = new Date(y, m + 1, 0).getDate();
   const mm = String(m + 1).padStart(2, '0');
 
+  if (mode === 'semanal') {
+    const dow = refDate.getDay();
+    const diffMon = dow === 0 ? -6 : 1 - dow;
+    const mon = new Date(y, m, day + diffMon);
+    const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+    const fmtD = dt => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    const todayMid = new Date(y, m, day);
+    const daysLeft = Math.max(1, Math.round((sun - todayMid) / 86400000) + 1);
+    return {
+      start: fmtD(mon), end: fmtD(sun),
+      label: `Semana (${mon.getDate()}–${sun.getDate()} ${sun.toLocaleDateString('es-MX', { month: 'short' })})`,
+      daysLeft, totalDays: 7
+    };
+  }
   if (mode === 'mensual') {
     return {
       start: `${y}-${mm}-01`, end: `${y}-${mm}-${String(lastDay).padStart(2, '0')}`,
@@ -580,6 +615,7 @@ function getPeriodRange(mode = 'quincenal', refDate = new Date()) {
 
 function getPreviousPeriodRange(mode = 'quincenal') {
   const now = new Date();
+  if (mode === 'semanal') return getPeriodRange('semanal', new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7));
   if (mode === 'mensual') return getPeriodRange('mensual', new Date(now.getFullYear(), now.getMonth() - 1, 15));
   if (now.getDate() > 15) return getPeriodRange('quincenal', new Date(now.getFullYear(), now.getMonth(), 5));
   return getPeriodRange('quincenal', new Date(now.getFullYear(), now.getMonth() - 1, 20));
@@ -612,8 +648,13 @@ function getFinancialSummary(d, periodMode = null) {
   const prevRange = getPreviousPeriodRange(mode);
   const mesRange = getPeriodRange('mensual');
 
-  const activosCents = d.cuentas.filter(c => c.tipo !== 'credito').reduce((a, c) => a + Number(c.saldoCents || 0), 0);
+  const efectivoCents = d.cuentas.filter(c => c.tipo === 'efectivo').reduce((a, c) => a + Number(c.saldoCents || 0), 0);
+  const bancosCents = d.cuentas.filter(c => c.tipo !== 'credito' && c.tipo !== 'efectivo').reduce((a, c) => a + Number(c.saldoCents || 0), 0);
+  const activosCents = efectivoCents + bancosCents;
   const pasivosTCCents = d.cuentas.filter(c => c.tipo === 'credito').reduce((a, c) => a + Math.max(0, Number(c.saldoCents || 0)), 0);
+  const saldoAFavorTCCents = d.cuentas.filter(c => c.tipo === 'credito').reduce((a, c) => a + Math.max(0, -Number(c.saldoCents || 0)), 0);
+  const creditoDisponibleTotalCents = d.cuentas.filter(c => c.tipo === 'credito' && Number(c.limiteCreditoCents || 0) > 0)
+    .reduce((a, c) => a + Math.max(0, Number(c.limiteCreditoCents || 0) - Number(c.saldoCents || 0)), 0);
   const pasivosDeudasCents = d.deudas.reduce((a, x) => a + Number(x.saldoPendienteCents || 0), 0);
   const pasivosTotalesCents = pasivosTCCents + pasivosDeudasCents;
   const patrimonioNetoCents = activosCents - pasivosTotalesCents;
@@ -636,7 +677,7 @@ function getFinancialSummary(d, periodMode = null) {
   const ingresosPrevCents = movsPrev.filter(m => m.tipo === 'ingreso').reduce((a, b) => a + b.montoCents, 0);
   const gastosPrevCents = movsPrev.filter(m => m.tipo === 'gasto').reduce((a, b) => a + b.montoCents, 0);
 
-  const factor = mode === 'quincenal' ? 0.5 : 1;
+  const factor = mode === 'semanal' ? 0.25 : mode === 'quincenal' ? 0.5 : 1;
   const presupuestoItems = d.presupuestos.map(p => {
     const limitePeriodoCents = Math.round(Number(p.limiteCents || 0) * factor);
     const gastadoCents = movsPeriodo.filter(m => m.tipo === 'gasto' && m.categoria === p.categoria).reduce((a, b) => a + b.montoCents, 0);
@@ -646,7 +687,7 @@ function getFinancialSummary(d, periodMode = null) {
   });
 
   const presupuestoAsignadoCents = presupuestoItems.reduce((a, p) => a + p.limitePeriodoCents, 0);
-  const ingresoPlanCents = mode === 'quincenal' ? Number(d.config.ingresoQuincenalCents || 0) : Number(d.config.ingresoMensualCents || 0);
+  const ingresoPlanCents = mode === 'semanal' ? Math.round(Number(d.config.ingresoMensualCents || 0) / 4) : mode === 'quincenal' ? Number(d.config.ingresoQuincenalCents || 0) : Number(d.config.ingresoMensualCents || 0);
   const presupuestoTotalBaseCents = presupuestoAsignadoCents > 0 ? presupuestoAsignadoCents : Math.max(0, ingresoPlanCents - Number(d.config.ahorroObjetivoCents || 0));
   const presupuestoRestanteCents = presupuestoTotalBaseCents - gastosPeriodoCents;
 
@@ -678,7 +719,7 @@ function getFinancialSummary(d, periodMode = null) {
 
   return {
     mode, range, prevRange,
-    activosCents, pasivosTCCents, pasivosDeudasCents, pasivosTotalesCents, patrimonioNetoCents,
+    efectivoCents, bancosCents, activosCents, pasivosTCCents, saldoAFavorTCCents, creditoDisponibleTotalCents, pasivosDeudasCents, pasivosTotalesCents, patrimonioNetoCents,
     metasCents, apartadosCents, fondoEmergenciaCents, ahorroAcumuladoCents, dineroDisponibleCents,
     ingresosPeriodoCents, gastosPeriodoCents, ingresosMesCents, gastosMesCents, ingresosPrevCents, gastosPrevCents,
     ingresoPlanCents, presupuestoItems, presupuestoAsignadoCents, presupuestoTotalBaseCents, presupuestoRestanteCents,
