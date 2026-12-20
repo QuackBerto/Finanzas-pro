@@ -166,7 +166,9 @@ function emptyDB() {
       telegramAlertDue: true,
       telegramAlertGmail: true,
       telegramAlertBudget: true,
-      telegramAlertQuincena: true
+      telegramAlertQuincena: true,
+      modoLigero: true,
+      ultimoCheckinFecha: ''
     },
     aiCache: {
       briefing: { text: '', model: '', updatedAt: 0 },
@@ -195,6 +197,8 @@ function emptyDB() {
     recurrentes: [],
     calendarioEventos: [],
     pendientesGmail: [],
+    deletedMovIds: [],
+    cortesSaldo: [],
     historialCambios: []
   };
 }
@@ -230,6 +234,8 @@ function normalizeDB(raw) {
     if (!Array.isArray(d.recurrentes)) d.recurrentes = [];
     if (!Array.isArray(d.calendarioEventos)) d.calendarioEventos = [];
     if (!Array.isArray(d.pendientesGmail)) d.pendientesGmail = [];
+    if (!Array.isArray(d.deletedMovIds)) d.deletedMovIds = [];
+    if (!Array.isArray(d.cortesSaldo)) d.cortesSaldo = [];
     if (!d.config.gmailDesdeTs) d.config.gmailDesdeTs = Date.now();
     if (!Array.isArray(d.historialCambios)) d.historialCambios = [];
     d.fondoEmergencia = { ...base.fondoEmergencia, ...(raw.fondoEmergencia || {}) };
@@ -449,6 +455,100 @@ function logChange(d, accion, detalle) {
     detalle
   });
   if (d.historialCambios.length > 50) d.historialCambios.length = 50;
+}
+
+// -------------------- FUSIÓN SEGURA MULTI-DISPOSITIVO (EVITA SOBRESCRIBIR TELEGRAM/IPHONE/PC) --------------------
+function trackDeletedMovIds(d, ids) {
+  if (!Array.isArray(d.deletedMovIds)) d.deletedMovIds = [];
+  (ids || []).forEach(id => {
+    const n = Number(id);
+    if (n && !d.deletedMovIds.includes(n)) d.deletedMovIds.unshift(n);
+  });
+  if (d.deletedMovIds.length > 250) d.deletedMovIds.length = 250;
+}
+
+function mergeDatabases(localRaw, cloudRaw) {
+  const loc = normalizeDB(localRaw);
+  if (!cloudRaw || typeof cloudRaw !== 'object') return loc;
+  const cld = normalizeDB(cloudRaw);
+
+  const locTs = Number(loc._updatedAt || 0);
+  const cldTs = Number(cld._updatedAt || 0);
+  // Base estructural: el más reciente gana en configuración, metas, presupuestos, deudas y cuentas
+  const base = JSON.parse(JSON.stringify(cldTs >= locTs ? cld : loc));
+  const other = cldTs >= locTs ? loc : cld;
+
+  // 1. Unión de IDs borrados intencionalmente (para que un borrado nunca resucite)
+  const delSet = new Set([
+    ...(loc.deletedMovIds || []).map(Number),
+    ...(cld.deletedMovIds || []).map(Number)
+  ]);
+  base.deletedMovIds = Array.from(delSet).slice(0, 250);
+
+  // 2. Fusión de movimientos por ID (conserva lo registrado en Telegram, iPhone, Gmail y PC)
+  const movMap = new Map();
+  (base.movimientos || []).forEach(m => {
+    if (!delSet.has(Number(m.id))) movMap.set(Number(m.id), m);
+  });
+  (other.movimientos || []).forEach(m => {
+    const id = Number(m.id);
+    if (!delSet.has(id) && !movMap.has(id)) {
+      movMap.set(id, m);
+    }
+  });
+  base.movimientos = Array.from(movMap.values()).sort((a, b) => {
+    const fc = String(b.fecha || '').localeCompare(String(a.fecha || ''));
+    return fc !== 0 ? fc : Number(b.id || 0) - Number(a.id || 0);
+  });
+
+  // 3. Fusión de cuentas faltantes (si se creó una cuenta en otro dispositivo)
+  const acctIds = new Set((base.cuentas || []).map(c => Number(c.id)));
+  (other.cuentas || []).forEach(c => {
+    if (!acctIds.has(Number(c.id))) {
+      base.cuentas.push(c);
+      acctIds.add(Number(c.id));
+    }
+  });
+
+  // 4. Fusión de pendientes de Gmail (solo los no confirmados ni borrados)
+  const pendMap = new Map();
+  (cld.pendientesGmail || []).forEach(p => pendMap.set(String(p.gmailMsgId || p.id), p));
+  if (locTs > cldTs) {
+    // Si local es más reciente, respeta los descartes locales pero añade los más nuevos de la nube
+    const locKeys = new Set((loc.pendientesGmail || []).map(p => String(p.gmailMsgId || p.id)));
+    base.pendientesGmail = [...(loc.pendientesGmail || [])];
+    (cld.pendientesGmail || []).forEach(p => {
+      const k = String(p.gmailMsgId || p.id);
+      if (!locKeys.has(k) && Number(p.id || 0) > locTs) base.pendientesGmail.unshift(p);
+    });
+  } else {
+    base.pendientesGmail = Array.from(pendMap.values());
+  }
+
+  base._updatedAt = Math.max(locTs, cldTs);
+  return recalculateAll(base);
+}
+
+function findDuplicateMovements(d) {
+  const seen = new Map();
+  const dups = [];
+  (d.movimientos || []).forEach(m => {
+    if (m.tipo === 'ajuste') return;
+    const key = `${m.fecha}|${m.tipo}|${m.cuentaId}|${Math.round(Number(m.montoCents || 0) / 50)}`;
+    if (seen.has(key)) {
+      const first = seen.get(key);
+      // Evita marcar si son descripciones muy diferentes del mismo monto en el mismo día (ej. dos viajes de $50),
+      // pero sí marca si la descripción coincide o uno vino de gmail/telegram
+      const sameDesc = String(first.descripcion || '').toLowerCase().trim() === String(m.descripcion || '').toLowerCase().trim();
+      const autoSource = String(first.nota || '').match(/gmail|telegram|atajo/i) || String(m.nota || '').match(/gmail|telegram|atajo/i);
+      if (sameDesc || autoSource) {
+        dups.push({ keep: first, dup: m });
+      }
+    } else {
+      seen.set(key, m);
+    }
+  });
+  return dups;
 }
 
 // -------------------- PERIODOS Y MÉTRICAS --------------------

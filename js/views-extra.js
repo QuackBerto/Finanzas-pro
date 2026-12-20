@@ -826,7 +826,7 @@ function renderMobileMenuHtml() {
   return `
     <div class="flex justify-between items-center mb-4">
       <div>
-        <span class="text-[10px] uppercase font-extrabold text-vio tracking-wider">Finanzas Pro 6.5</span>
+        <span class="text-[10px] uppercase font-extrabold text-vio tracking-wider">Finanzas Pro 7.0</span>
         <h3 class="text-base font-extrabold">Todas las Secciones</h3>
       </div>
       <button onclick="closeMobileMenu()" class="tap w-8 h-8 rounded-full fp-soft text-muted">✕</button>
@@ -875,9 +875,9 @@ function renderConfig() {
         <div class="flex flex-wrap justify-between items-center gap-2">
           <h3 class="font-extrabold text-sm">Sheets, IA y Atajo iPhone</h3>
           <div class="flex flex-wrap gap-1.5">
-            <button onclick="testCloudConnection()" class="tap px-2.5 py-1.5 rounded-lg bg-pos-soft text-pos font-bold">Probar Sheets</button>
-            <button onclick="testAIConnection()" class="tap px-2.5 py-1.5 rounded-lg bg-vio-soft text-vio font-bold">Probar IA</button>
-            <button onclick="fetchOrRotateShortcutKey(false)" class="tap px-2.5 py-1.5 rounded-lg fp-soft text-muted font-bold">${shortcutKey ? 'Llave iOS' : 'Generar llave'}</button>
+            <button onclick="loadCloudDB(true)" class="tap px-2.5 py-1.5 rounded-lg bg-pos-soft text-pos font-bold"><i class="fa-solid fa-arrows-rotate mr-1"></i>Sincronizar</button>
+            <button onclick="openApplePayGuide()" class="tap px-2.5 py-1.5 rounded-lg bg-vio-soft text-vio font-bold"><i class="fa-brands fa-apple mr-1"></i>Apple Pay</button>
+            <button onclick="testAIConnection()" class="tap px-2.5 py-1.5 rounded-lg fp-soft text-muted font-bold">Probar IA</button>
           </div>
         </div>
         <div id="connDiagResult" class="hidden fp-soft p-2.5 text-[11px] font-semibold text-vio"></div>
@@ -954,7 +954,7 @@ function renderConfig() {
         <div class="flex flex-wrap justify-between items-center gap-2">
           <div>
             <h3 class="font-extrabold text-sm"><i class="fa-brands fa-telegram text-vio mr-1.5"></i>Notificaciones y Bot de Telegram (Contador 24/7)</h3>
-            <p class="text-[11px] text-muted mt-0.5">Recibe alertas push de vencimientos (9 AM), cargos de Gmail, presupuesto y quincena; además escribe gastos (ej. <em>"120 tacos"</em>) o preguntas directo en el chat.</p>
+            <p class="text-[11px] text-muted mt-0.5">Botones de 1 toque (Confirmar Gmail, Pagar recibos, Deshacer), <strong>notas de voz</strong>, <strong>fotos de tickets</strong>, cuadre rápido (<code>saldo bbva 4500</code>) y alertas push 9 AM.</p>
           </div>
           ${ui.telegramStatus && ui.telegramStatus.configured
             ? `<span class="px-2.5 py-1 rounded-full bg-pos-soft text-pos text-[10px] font-extrabold"><i class="fa-solid fa-circle-check mr-1"></i>Conectado${ui.telegramStatus.chatIdMasked ? ' (' + esc(ui.telegramStatus.chatIdMasked) + ')' : ''}</span>`

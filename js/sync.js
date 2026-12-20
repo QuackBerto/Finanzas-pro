@@ -149,8 +149,15 @@ async function flushOfflineQueue(showNotice = false) {
     if (res.ok) {
       setSyncQueue([]);
       setSheetLink(res.sheetUrl);
+      if (res.merged && res.data) {
+        try {
+          db = normalizeDB(JSON.parse(res.data));
+          localStorage.setItem(CACHE_KEY, JSON.stringify(db));
+          render();
+        } catch {}
+      }
       updateSyncBadge('ok', 'Sheets OK ' + (res.timestamp || ''));
-      if (showNotice) toast('Cambios sincronizados en Google Sheets');
+      if (showNotice) toast(res.merged ? 'Sincronizado y fusionado con Telegram/Sheets' : 'Cambios sincronizados en Google Sheets');
       isFlushing = false;
       return true;
     }
@@ -169,30 +176,33 @@ function setSheetLink(url) {
   window._sheetUrl = url;
 }
 
-async function loadCloudDB() {
-  if (getSyncQueue().length > 0) {
-    await flushOfflineQueue(true);
-    render();
-    maybeAutoTriggerOnboarding();
-    return;
-  }
+async function loadCloudDB(manualNotice = false) {
   if (!navigator.onLine || API_URL.includes('TU_ID_AQUI')) {
     updateSyncBadge('offline');
     render();
     maybeAutoTriggerOnboarding();
     return;
   }
+  const hadOfflinePending = getSyncQueue().length > 0;
   try {
+    updateSyncBadge('saving');
     const res = await apiCall('GET', { action: 'load' });
     if (res.locked) return showLock();
     if (res.ok) {
       setSheetLink(res.sheetUrl);
       if (res.data) {
         const cloudRaw = JSON.parse(res.data);
-        if (!db._updatedAt || (cloudRaw._updatedAt || 0) >= db._updatedAt) {
-          db = normalizeDB(cloudRaw);
-          localStorage.setItem(CACHE_KEY, JSON.stringify(db));
-          applyTheme(db.config.tema || 'dark');
+        const beforeCount = (db.movimientos || []).length;
+        // SIEMPRE fusiona en lugar de pisar a ciegas (protege movimientos de Telegram, iPhone y Gmail)
+        db = mergeDatabases(db, cloudRaw);
+        localStorage.setItem(CACHE_KEY, JSON.stringify(db));
+        applyTheme(db.config.tema || 'dark');
+        if (hadOfflinePending || (db.movimientos || []).length !== (cloudRaw.movimientos || []).length) {
+          await flushOfflineQueue(false);
+        }
+        if (manualNotice) {
+          const diff = (db.movimientos || []).length - beforeCount;
+          toast(diff > 0 ? `Sincronizado: +${diff} movimiento(s) nuevos traídos de la nube` : 'Todo sincronizado al día con Sheets y Telegram');
         }
       } else {
         saveDB(true);
@@ -202,6 +212,7 @@ async function loadCloudDB() {
       maybeAutoTriggerOnboarding();
       maybeRefreshBriefingSilent();
     } else {
+      if (hadOfflinePending) await flushOfflineQueue(false);
       updateSyncBadge('offline');
       render();
     }

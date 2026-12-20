@@ -139,13 +139,18 @@ function renderInicio() {
       <div class="flex flex-wrap justify-between items-start gap-4">
         <div class="space-y-1.5 min-w-[210px] flex-1">
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="text-[11px] uppercase tracking-wider font-bold text-muted">Dinero Disponible Real</span>
+            <span class="text-[11px] uppercase tracking-wider font-bold text-muted">Dinero Real en tus Cuentas</span>
             <div class="inline-flex rounded-lg fp-soft p-0.5 text-[10px]">
               <button onclick="setPeriodMode('quincenal')" class="px-2.5 py-0.5 rounded-md font-bold ${ui.periodMode === 'quincenal' ? 'bg-vio text-white' : 'text-muted'}">Quincena</button>
               <button onclick="setPeriodMode('mensual')" class="px-2.5 py-0.5 rounded-md font-bold ${ui.periodMode === 'mensual' ? 'bg-vio text-white' : 'text-muted'}">Mes</button>
             </div>
           </div>
-          <p class="text-3xl sm:text-4xl font-black tracking-tight tabular-nums ${isNegDisp ? 'text-neg' : ''}">${fmtCents(s.dineroDisponibleCents)}</p>
+          <p class="text-3xl sm:text-4xl font-black tracking-tight tabular-nums ${s.activosCents < 0 ? 'text-neg' : ''}">${fmtCents(s.activosCents)}</p>
+          ${s.ahorroAcumuladoCents > 0 ? `
+            <p class="text-[11px] text-muted tabular-nums">
+              Libre para gastar: <strong class="${isNegDisp ? 'text-neg' : 'text-pos'}">${fmtCents(s.dineroDisponibleCents)}</strong> • Apartado en metas: <strong class="text-vio">${fmtCents(s.ahorroAcumuladoCents, false)}</strong>
+            </p>
+          ` : ''}
           <p class="text-xs text-muted">
             Margen seguro: <strong class="text-pos tabular-nums">${fmtCents(s.gastoDiarioPermitidoCents)}/día</strong> por ${s.diasHastaPago} día(s) hasta el ${s.proxPagoTexto}
           </p>
@@ -180,18 +185,23 @@ function renderInicio() {
       </div>
 
       <div class="flex flex-wrap gap-2 text-xs">
+        <button onclick="openBalanceCheckin()" class="tap fp-btn-pos px-4 py-2.5 flex items-center gap-1.5" title="Pon cuánto tienes hoy en tus bancos y olvídate de anotar cada café">
+          <i class="fa-solid fa-bolt"></i><span>Actualizar saldos (30 seg)</span>
+        </button>
         <button onclick="openMovModal('gasto')" class="tap fp-btn-primary px-4 py-2.5 flex items-center gap-1.5">
-          <i class="fa-solid fa-plus"></i><span>Registrar</span>
+          <i class="fa-solid fa-plus"></i><span>Gasto rápido</span>
         </button>
         <button onclick="openQuickTransferFromAcct(null)" class="tap fp-btn-ghost px-4 py-2.5 text-vio flex items-center gap-1.5">
-          <i class="fa-solid fa-right-left"></i><span>Transferir entre tarjetas</span>
+          <i class="fa-solid fa-right-left"></i><span>Transferir</span>
         </button>
-        <button onclick="openRitualQuincena()" class="tap fp-btn-pos px-4 py-2.5 flex items-center gap-1.5">
-          <i class="fa-solid fa-calendar-check"></i><span>Ritual Quincena</span>
+        <button onclick="openRitualQuincena()" class="tap fp-btn-ghost px-3.5 py-2.5 flex items-center gap-1.5">
+          <i class="fa-solid fa-calendar-check text-pos"></i><span>Ritual Quincena</span>
         </button>
-        <button onclick="openOnboardingWizard()" class="tap fp-btn-ghost px-4 py-2.5 text-vio flex items-center gap-1.5" title="Entrevista profunda para armar o recalibrar tus finanzas">
-          <i class="fa-solid fa-clipboard-question"></i><span>${db.config.onboardingCompleted ? 'Recalibrar Perfil' : 'Entrevista Inicial IA'}</span>
-        </button>
+        ${!db.config.onboardingCompleted ? `
+          <button onclick="openOnboardingWizard()" class="tap fp-btn-ghost px-3.5 py-2.5 text-vio flex items-center gap-1.5">
+            <i class="fa-solid fa-clipboard-question"></i><span>Entrevista IA</span>
+          </button>
+        ` : ''}
       </div>
     </div>
 
@@ -731,8 +741,9 @@ function renderTarjetas() {
         `).join('')}
       </div>
       <div class="flex flex-wrap gap-1.5">
-        <button onclick="toggleForm('transfer')" class="tap px-3.5 py-2 rounded-xl bg-vio-soft text-vio font-extrabold"><i class="fa-solid fa-right-left mr-1"></i>${ui.openForm === 'transfer' ? 'Cerrar Traspaso' : 'Transferir entre tarjetas'}</button>
-        <button onclick="ui.editAcctId=null;toggleForm('acct')" class="tap fp-btn-primary px-3.5 py-2">${ui.openForm === 'acct' ? 'Cerrar' : '+ Nueva Tarjeta / Cuenta'}</button>
+        <button onclick="openBalanceCheckin()" class="tap fp-btn-pos px-3.5 py-2"><i class="fa-solid fa-bolt mr-1"></i>Actualizar saldos</button>
+        <button onclick="toggleForm('transfer')" class="tap px-3.5 py-2 rounded-xl bg-vio-soft text-vio font-extrabold"><i class="fa-solid fa-right-left mr-1"></i>${ui.openForm === 'transfer' ? 'Cerrar' : 'Transferir'}</button>
+        <button onclick="ui.editAcctId=null;toggleForm('acct')" class="tap fp-btn-primary px-3.5 py-2">${ui.openForm === 'acct' ? 'Cerrar' : '+ Nueva Tarjeta'}</button>
       </div>
     </div>
 
@@ -795,7 +806,7 @@ function renderTarjetas() {
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <div><label class="text-[10px] text-muted block mb-1">Nombre</label><input id="acNom" type="text" value="${editAcct ? esc(editAcct.nombre) : ''}" placeholder="Ej. BBVA, Cajita Nu, TC Oro" required class="fp-input w-full px-3 py-2"></div>
           <div><label class="text-[10px] text-muted block mb-1">Tipo</label><select id="acTip" onchange="onAcctTypeChanged(this.value)" class="fp-input w-full px-2.5 py-2">${Object.entries(ACCOUNT_TYPES).map(([k, v]) => `<option value="${k}" ${(editAcct ? editAcct.tipo : 'debito') === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
-          <div><label class="text-[10px] text-muted block mb-1">${editAcct ? 'Saldo inicial base' : 'Saldo actual ($)'}</label><input id="acSal" type="number" step="0.01" value="${editAcct ? fromCents(editAcct.saldoInicialCents) : ''}" placeholder="0.00" required class="fp-input w-full px-3 py-2 tabular-nums"></div>
+          <div><label class="text-[10px] text-muted block mb-1">Saldo actual hoy ($)</label><input id="acSal" type="number" step="0.01" value="${editAcct ? fromCents(editAcct.saldoCents) : ''}" placeholder="0.00" required class="fp-input w-full px-3 py-2 tabular-nums"></div>
           <div><label class="text-[10px] text-muted block mb-1">Tasa anual rendimiento (%)</label><input id="acTasa" type="number" step="0.01" min="0" max="100" value="${editAcct ? Number(editAcct.tasaAnual || 0) : 0}" placeholder="Ej. 12.0" class="fp-input w-full px-3 py-2 tabular-nums"></div>
         </div>
         <div id="acYieldFields" class="grid grid-cols-2 sm:grid-cols-3 gap-2 ${(editAcct && editAcct.tipo === 'credito') ? 'hidden' : ''}">
@@ -956,6 +967,15 @@ function renderMovimientos() {
           </div>
         ` : ''}
 
+        ${(() => {
+          const dups = findDuplicateMovements(db);
+          return dups.length ? `
+            <div class="p-2.5 rounded-xl bg-warn-soft flex flex-wrap justify-between items-center gap-2 text-[11px]">
+              <span class="text-warn font-bold"><i class="fa-solid fa-clone mr-1"></i>Detectamos ${dups.length} posible(s) movimiento(s) duplicado(s)</span>
+              <button onclick="cleanDuplicateMovements()" class="tap px-3 py-1 rounded-lg fp-btn-primary text-[11px]">Limpiar duplicados</button>
+            </div>
+          ` : '';
+        })()}
         <div id="movListBox" class="fp-divider">${renderDetailedMovRows(filtered)}</div>
       </div>
     `;

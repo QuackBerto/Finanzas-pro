@@ -104,6 +104,7 @@ function toast(msg, isErr = false, allowUndo = false) {
 
 function undoLastAction() {
   if (!lastUndoIds || !lastUndoIds.length) return;
+  trackDeletedMovIds(db, lastUndoIds);
   db.movimientos = db.movimientos.filter(m => !lastUndoIds.includes(m.id));
   lastUndoIds = null;
   saveDB();
@@ -660,6 +661,7 @@ function confirmDeleteMovement(id) {
   const m = db.movimientos.find(x => x.id === Number(id));
   if (!m) return;
   openConfirmModal('Eliminar movimiento', `¿Eliminar "${m.descripcion}" por ${fmtCents(m.montoCents)}? Los saldos se recalcularán.`, () => {
+    trackDeletedMovIds(db, [Number(id)]);
     db.movimientos = db.movimientos.filter(x => x.id !== Number(id));
     logChange(db, 'Eliminación', `${m.descripcion} (${fmtCents(m.montoCents)})`);
     saveDB(); render();
@@ -856,12 +858,17 @@ function saveAccountForm() {
   if (editId) {
     const idx = db.cuentas.findIndex(c => c.id === Number(editId));
     if (idx !== -1) {
+      const oldAcct = db.cuentas[idx];
+      const diffCents = saldoInicialCents - Number(oldAcct.saldoCents || 0);
+      const nextBase = Number(oldAcct.saldoInicialCents || 0) + diffCents;
       db.cuentas[idx] = {
-        ...db.cuentas[idx],
-        nombre, tipo, saldoInicialCents, tasaAnual, capitalizacion,
+        ...oldAcct,
+        nombre, tipo,
+        saldoInicialCents: nextBase,
+        tasaAnual, capitalizacion,
         topeRendimientoCents, aporteMensualPlanCents, limiteCreditoCents, diaCorte, diaPago
       };
-      logChange(db, 'Cuenta editada', `${nombre} (tasa: ${tasaAnual}%)`);
+      logChange(db, 'Cuenta editada', `${nombre} (saldo: ${fmtCents(saldoInicialCents)}, tasa: ${tasaAnual}%)`);
       ui.editAcctId = null; ui.openForm = null; saveDB(); render();
       return toast(`Cuenta "${nombre}" actualizada`);
     }
@@ -1010,12 +1017,30 @@ function registerAccountYield(acctId) {
 function adjustAccountBalance(id) {
   const c = db.cuentas.find(x => x.id === Number(id)), targetCents = toCents(document.getElementById(`cuadreVal-${id}`)?.value);
   if (!c) return;
-  const diff = targetCents - c.saldoCents;
+  const diff = targetCents - Number(c.saldoCents || 0);
   if (diff === 0) { ui.cuadreAcctId = null; render(); return toast('Saldo ya cuadrado'); }
-  const movId = uid();
-  db.movimientos.unshift({ id: movId, fecha: hoy(), tipo: 'ajuste', direccion: diff > 0 ? 'positivo' : 'negativo', montoCents: Math.abs(diff), categoria: 'Otros', subcategoria: '', descripcion: `Ajuste de saldo (${c.nombre})`, cuentaId: c.id, cuentaDestinoId: null, nota: 'cuadre' });
-  ui.cuadreAcctId = null; lastUndoIds = [movId]; saveDB(); render();
-  toast(`${c.nombre} cuadrada a ${fmtCents(targetCents)}`, false, true);
+  c.saldoInicialCents = Number(c.saldoInicialCents || 0) + diff;
+  ui.cuadreAcctId = null;
+  logChange(db, 'Cuadre exacto', `${c.nombre} → ${fmtCents(targetCents)}`);
+  saveDB(true); render();
+  toast(`${c.nombre} cuadrada exactamente a ${fmtCents(targetCents)}`);
+}
+
+function cleanDuplicateMovements() {
+  const dups = findDuplicateMovements(db);
+  if (!dups.length) return toast('No hay movimientos duplicados');
+  const dupIds = dups.map(x => Number(x.dup.id));
+  openConfirmModal(
+    'Limpiar movimientos duplicados',
+    `Se eliminarán ${dupIds.length} movimiento(s) duplicado(s) y se recalcularán tus saldos automáticamente. ¿Continuar?`,
+    () => {
+      trackDeletedMovIds(db, dupIds);
+      db.movimientos = db.movimientos.filter(m => !dupIds.includes(Number(m.id)));
+      logChange(db, 'Limpieza', `${dupIds.length} duplicado(s) eliminado(s)`);
+      saveDB(true); render();
+      toast(`${dupIds.length} duplicado(s) eliminado(s)`);
+    }
+  );
 }
 
 function confirmDeleteAccount(id) {
@@ -1723,6 +1748,7 @@ function confirmCleanGmailImports() {
     'Limpiar movimientos importados de Gmail',
     `Se borrarán ${gmailMovs.length} movimiento(s) etiquetados como Gmail y ${pendCount} pendiente(s), se recalcularán tus saldos y el lector solo leerá correos nuevos a partir de AHORA. ¿Continuar?`,
     async () => {
+      trackDeletedMovIds(db, gmailMovs.map(m => m.id));
       db.movimientos = db.movimientos.filter(m => !String(m.nota || '').toLowerCase().startsWith('gmail'));
       db.pendientesGmail = [];
       db.config.gmailDesdeTs = Date.now();

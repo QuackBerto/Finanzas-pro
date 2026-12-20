@@ -496,7 +496,10 @@ function renderWizard() {
   const box = document.getElementById('wizardContent');
   if (!wizardState || !modal || !box) return;
   modal.classList.remove('hidden'); modal.classList.add('flex');
-  box.innerHTML = wizardState.mode === 'onboarding' ? renderOnboardingWizardHtml(wizardState) : renderRitualWizardHtml(wizardState);
+  if (wizardState.mode === 'onboarding') box.innerHTML = renderOnboardingWizardHtml(wizardState);
+  else if (wizardState.mode === 'checkin') box.innerHTML = renderBalanceCheckinHtml(wizardState);
+  else if (wizardState.mode === 'applepay') box.innerHTML = renderApplePayGuideHtml();
+  else box.innerHTML = renderRitualWizardHtml(wizardState);
 }
 
 function closeWizardModal() {
@@ -1041,12 +1044,7 @@ function finishRitualQuincena() {
     if (typedCents !== expectedBeforeNomina) {
       const diff = typedCents - c.saldoCents;
       if (diff !== 0) {
-        db.movimientos.unshift({
-          id: uid(), fecha: hoy(), tipo: 'ajuste',
-          direccion: diff > 0 ? 'positivo' : 'negativo',
-          montoCents: Math.abs(diff), categoria: 'Otros', subcategoria: '',
-          descripcion: `Cuadre de quincena (${c.nombre})`, cuentaId: c.id, cuentaDestinoId: null, nota: 'cuadre'
-        });
+        c.saldoInicialCents = Number(c.saldoInicialCents || 0) + diff;
       }
     }
   });
@@ -1071,3 +1069,242 @@ function finishRitualQuincena() {
   refreshAIBriefing(false);
 }
 
+
+
+// ==================== WIZARD 3: CHEQUEO RÁPIDO DE SALDOS (30 SEG — MODO CERO TEDIO) ====================
+function openBalanceCheckin() {
+  recalculateAll(db);
+  wizardState = {
+    mode: 'checkin',
+    data: {
+      cuentas: db.cuentas.map(c => ({
+        id: c.id,
+        nombre: c.nombre,
+        tipo: c.tipo,
+        actualCents: Number(c.saldoCents || 0),
+        nuevo: fromCents(c.saldoCents).toFixed(2)
+      })),
+      contarDiferenciaComoGasto: true,
+      categoriaGasto: 'Otros',
+      notaCorte: 'Gastos de la semana (Chequeo rápido)'
+    }
+  };
+  renderWizard();
+}
+
+function getCheckinSummaryData(d) {
+  let gastoImplicitoCents = 0;
+  let entradaImplicitaCents = 0;
+  let cambios = [];
+  (d.cuentas || []).forEach(x => {
+    const target = toCents(x.nuevo);
+    const diff = target - x.actualCents;
+    if (diff === 0) return;
+    const isTC = x.tipo === 'credito';
+    const spentDelta = isTC ? diff : -diff;
+    if (spentDelta > 0) gastoImplicitoCents += spentDelta;
+    else entradaImplicitaCents += Math.abs(spentDelta);
+    cambios.push({ ...x, targetCents: target, diffCents: diff, spentDelta });
+  });
+  return { cambios, gastoImplicitoCents, entradaImplicitaCents };
+}
+
+function updateCheckinLiveBox() {
+  if (!wizardState || wizardState.mode !== 'checkin') return;
+  const box = document.getElementById('ckSummaryBox');
+  if (!box) return;
+  const { cambios, gastoImplicitoCents, entradaImplicitaCents } = getCheckinSummaryData(wizardState.data);
+  if (!cambios.length) {
+    box.innerHTML = '<span class="text-muted">Tus saldos coinciden al 100% con lo registrado. Cambia cualquier monto para cuadrarlo.</span>';
+    return;
+  }
+  const lines = [];
+  if (gastoImplicitoCents > 0) {
+    lines.push(`<div class="flex justify-between"><span>Gasto real detectado sin anotar:</span><strong class="text-neg tabular-nums">-${fmtCents(gastoImplicitoCents)}</strong></div>`);
+  }
+  if (entradaImplicitaCents > 0) {
+    lines.push(`<div class="flex justify-between"><span>Saldo adicional / ingreso detectado:</span><strong class="text-pos tabular-nums">+${fmtCents(entradaImplicitaCents)}</strong></div>`);
+  }
+  lines.push(`<p class="text-[10px] text-muted pt-1">${wizardState.data.contarDiferenciaComoGasto ? 'Se registrará 1 solo resumen por cuenta con gasto para mantener vivas tus gráficas y presupuesto.' : 'Solo se cuadrarán los saldos exactos de tus tarjetas sin crear movimientos de gasto.'}</p>`);
+  box.innerHTML = lines.join('');
+}
+
+function renderBalanceCheckinHtml(w) {
+  const d = w.data;
+  const lastStr = db.config.ultimoCheckinFecha ? `Último chequeo: ${db.config.ultimoCheckinFecha}` : 'Primer chequeo rápido';
+  return `
+    <div class="flex justify-between items-start gap-2 mb-3">
+      <div>
+        <span class="text-[10px] uppercase font-extrabold text-pos tracking-wider"><i class="fa-solid fa-bolt mr-1"></i>Modo Cero Tedio • 30 segundos</span>
+        <h3 class="text-base sm:text-lg font-extrabold mt-0.5">Actualizar mis Saldos Reales</h3>
+        <p class="text-[11px] text-muted">${esc(lastStr)} • Pon cuánto tienes hoy en cada banco y la app calcula sola tus gastos sin capturar ticket por ticket.</p>
+      </div>
+      <button onclick="closeWizardModal()" class="tap w-8 h-8 rounded-full fp-soft text-muted shrink-0">✕</button>
+    </div>
+
+    <form onsubmit="event.preventDefault();applyBalanceCheckin()" class="space-y-3 text-xs">
+      <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
+        ${d.cuentas.map((x, idx) => {
+          const isTC = x.tipo === 'credito';
+          return `
+            <div class="fp-soft p-3 flex items-center justify-between gap-2.5 border-l-4" style="border-left-color:${isTC ? 'var(--red)' : 'var(--green)'};">
+              <div class="min-w-0 flex-1">
+                <strong class="block text-sm truncate">${esc(x.nombre)}</strong>
+                <span class="text-[10px] text-muted">${isTC ? 'Deuda en app:' : 'En app:'} <strong class="tabular-nums">${fmtCents(x.actualCents)}</strong></span>
+              </div>
+              <div class="text-right shrink-0">
+                <label class="text-[9px] uppercase text-muted block mb-0.5">${isTC ? 'Deuda real hoy' : 'Saldo real hoy'}</label>
+                <input type="number" step="0.01" inputmode="decimal" value="${x.nuevo}"
+                  oninput="wizardState.data.cuentas[${idx}].nuevo=this.value;updateCheckinLiveBox()"
+                  class="fp-input w-32 px-3 py-2 font-black text-sm tabular-nums text-right">
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="fp-card p-3 space-y-2.5">
+        <label class="flex items-start gap-2 cursor-pointer">
+          <input type="checkbox" ${d.contarDiferenciaComoGasto ? 'checked' : ''} onchange="wizardState.data.contarDiferenciaComoGasto=this.checked;updateCheckinLiveBox();renderWizard()" class="accent-[#10B981] mt-0.5">
+          <span>
+            <strong class="block">Contar lo que bajó como gasto del periodo</strong>
+            <span class="text-[10px] text-muted">Ideal si no anotaste gastos chicos esta semana: mantiene precisas tus gráficas y presupuesto en 1 clic.</span>
+          </span>
+        </label>
+        ${d.contarDiferenciaComoGasto ? `
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <div>
+              <label class="text-[10px] text-muted block mb-1">Categoría del resumen</label>
+              <select onchange="wizardState.data.categoriaGasto=this.value" class="fp-input w-full px-2.5 py-1.5">
+                ${db.categorias.filter(c => c.tipo !== 'ingreso').map(c => `<option value="${esc(c.nombre)}" ${d.categoriaGasto === c.nombre ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="text-[10px] text-muted block mb-1">Etiqueta</label>
+              <input type="text" value="${esc(d.notaCorte)}" oninput="wizardState.data.notaCorte=this.value" class="fp-input w-full px-2.5 py-1.5">
+            </div>
+          </div>
+        ` : ''}
+      </div>
+
+      <div id="ckSummaryBox" class="p-3 rounded-xl bg-vio-soft text-xs space-y-1">
+        <span class="text-muted">Escribe el saldo que ves hoy en tu banco para ver la diferencia exacta.</span>
+      </div>
+
+      <div class="flex justify-between items-center gap-2 pt-2 border-t border-fp">
+        <button type="button" onclick="closeWizardModal()" class="tap fp-btn-ghost px-4 py-2.5">Cancelar</button>
+        <button type="submit" class="tap fp-btn-pos px-5 py-2.5"><i class="fa-solid fa-check mr-1"></i>Guardar y Cuadrar Saldos</button>
+      </div>
+    </form>
+  `;
+}
+
+function applyBalanceCheckin() {
+  if (!wizardState || wizardState.mode !== 'checkin') return;
+  const d = wizardState.data;
+  const { cambios, gastoImplicitoCents } = getCheckinSummaryData(d);
+  if (!cambios.length) {
+    db.config.ultimoCheckinFecha = hoy();
+    closeWizardModal();
+    saveDB(true);
+    render();
+    return toast('Todos tus saldos están cuadrados al centavo');
+  }
+
+  const createdIds = [];
+  cambios.forEach(ch => {
+    const c = db.cuentas.find(a => a.id === ch.id);
+    if (!c) return;
+    if (d.contarDiferenciaComoGasto && ch.spentDelta > 0) {
+      const movId = uid();
+      db.movimientos.unshift({
+        id: movId,
+        fecha: hoy(),
+        tipo: 'gasto',
+        montoCents: ch.spentDelta,
+        categoria: d.categoriaGasto || 'Otros',
+        subcategoria: '',
+        descripcion: (d.notaCorte || 'Gastos sin desglosar').trim() + ` (${c.nombre})`,
+        cuentaId: c.id,
+        cuentaDestinoId: null,
+        nota: 'checkin-saldos'
+      });
+      createdIds.push(movId);
+    } else {
+      c.saldoInicialCents = Number(c.saldoInicialCents || 0) + ch.diffCents;
+    }
+  });
+
+  db.config.ultimoCheckinFecha = hoy();
+  if (!Array.isArray(db.cortesSaldo)) db.cortesSaldo = [];
+  db.cortesSaldo.unshift({
+    id: uid(),
+    fecha: hoy(),
+    gastoImplicitoCents,
+    cuentasActualizadas: cambios.length
+  });
+  if (db.cortesSaldo.length > 30) db.cortesSaldo.length = 30;
+  if (createdIds.length) lastUndoIds = createdIds;
+
+  logChange(db, 'Chequeo de saldos', `${cambios.length} cuenta(s) cuadrada(s)` + (gastoImplicitoCents > 0 ? ` • gasto detectado ${fmtCents(gastoImplicitoCents)}` : ''));
+  closeWizardModal();
+  saveDB(true);
+  render();
+  toast(`${cambios.length} cuenta(s) actualizada(s) exactamente como tu banco`, false, createdIds.length > 0);
+}
+
+// ==================== WIZARD 4: GUÍA APPLE PAY AUTOMÁTICO (IPHONE SHORTCUTS) ====================
+async function openApplePayGuide() {
+  if (!shortcutKey && navigator.onLine) {
+    try { await fetchOrRotateShortcutKey(false); } catch {}
+  }
+  wizardState = { mode: 'applepay' };
+  renderWizard();
+}
+
+function renderApplePayGuideHtml() {
+  const keyVal = shortcutKey || '(Pulsa Generar llave abajo)';
+  return `
+    <div class="flex justify-between items-start gap-2 mb-3">
+      <div>
+        <span class="text-[10px] uppercase font-extrabold text-vio tracking-wider"><i class="fa-brands fa-apple mr-1"></i>Automatización iPhone • 0 esfuerzo</span>
+        <h3 class="text-base sm:text-lg font-extrabold mt-0.5">Apple Pay Automático (iOS Shortcuts)</h3>
+        <p class="text-[11px] text-muted">Cada vez que pagues acercando tu iPhone, tu gasto se registra solo en Google Sheets sin abrir nada.</p>
+      </div>
+      <button onclick="closeWizardModal()" class="tap w-8 h-8 rounded-full fp-soft text-muted shrink-0">✕</button>
+    </div>
+
+    <div class="space-y-3 text-xs">
+      <div class="fp-soft p-3 space-y-2">
+        <div class="flex justify-between items-center gap-2">
+          <span class="truncate"><strong>1. URL:</strong> ${esc(API_URL)}</span>
+          <button onclick="copyText(API_URL,'URL copiada')" class="tap px-2.5 py-1 rounded-lg bg-pos-soft text-pos font-bold shrink-0">Copiar</button>
+        </div>
+        <div class="flex justify-between items-center gap-2">
+          <span class="truncate"><strong>2. Tu Llave:</strong> ${esc(keyVal)}</span>
+          ${shortcutKey
+            ? `<button onclick="copyText(shortcutKey,'Llave copiada')" class="tap px-2.5 py-1 rounded-lg bg-pos-soft text-pos font-bold shrink-0">Copiar</button>`
+            : `<button onclick="fetchOrRotateShortcutKey(false).then(()=>renderWizard())" class="tap px-2.5 py-1 rounded-lg bg-vio-soft text-vio font-bold shrink-0">Generar llave</button>`}
+        </div>
+      </div>
+
+      <ol class="list-decimal pl-5 space-y-2 leading-relaxed">
+        <li>Abre la app <strong>Atajos</strong> en tu iPhone → pestaña <strong>Automatización</strong> → <strong>+</strong> → elige <strong>Transacción</strong> (Wallet / Apple Pay) → marca tus tarjetas y elige <strong>Ejecutar de inmediato</strong>.</li>
+        <li>Toca <strong>Nueva automatización vacía</strong> → agrega la acción <strong>Obtener contenido de URL</strong> y pega tu <strong>URL</strong> de arriba.</li>
+        <li>Despliega la flecha de la acción: cambia Método a <strong>POST</strong>, Cuerpo de la solicitud en <strong>JSON</strong> y agrega estos 4 campos de texto:
+          <div class="fp-card p-2.5 mt-1.5 font-mono text-[11px] space-y-1">
+            <div><strong>action</strong> = <span class="text-pos">quick_add</span></div>
+            <div><strong>key</strong> = <span class="text-vio">${esc(shortcutKey || 'tu_llave')}</span></div>
+            <div><strong>monto</strong> = <span class="text-warn">[Importe]</span> <span class="text-muted">(variable de Transacción)</span></div>
+            <div><strong>descripcion</strong> = <span class="text-warn">[Comercio]</span> <span class="text-muted">(variable de Transacción)</span></div>
+          </div>
+        </li>
+        <li>Guarda en <strong>OK</strong>. Listo: cada pago con Apple Pay se descuenta solo y te aparece en tu app.</li>
+      </ol>
+
+      <div class="flex justify-end pt-2 border-t border-fp">
+        <button onclick="closeWizardModal()" class="tap fp-btn-primary px-5 py-2">Entendido</button>
+      </div>
+    </div>
+  `;
+}

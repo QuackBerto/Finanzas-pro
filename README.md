@@ -1,11 +1,12 @@
-# Finanzas Pro 6.5 — Bot de Telegram + Notificaciones Push Proactivas
+# Finanzas Pro 7.0 — Modo Cero Tedio y Saldos Blindados
 
-## Novedades v6.5
-- **Notificaciones Push en Telegram (100% gratis, sin Service Worker ni caché pegada):**
-  - **Corte diario a las 9:00 AM:** Vencimientos de hoy/mañana (Netflix, servicios, deudas/MSI con fecha límite, cortes y pagos de TC), alertas de presupuesto (≥80% / 100%) y recordatorio de **Ritual de Quincena** en días de cobro.
-  - **Aviso inmediato al detectar cargos en Gmail:** En cuanto el lector horario detecta movimientos bancarios nuevos, te avisa por Telegram.
-- **Chat bidireccional (tu contador en Telegram 24/7):**
-  - Comandos `/resumen`, `/tarjetas`, `/pagos`, `/ayuda`.
-  - Registro de gastos/ingresos escribiendo natural (`120 tacos`, `350 gasolina nu`, `+8000 quincena`) con alerta instantánea de presupuesto.
-  - Consultas a la cascada multi-modelo Gemini directamente desde el chat (`¿Me alcanza para...?`).
-- **Configuración guiada sin fricción en *Configuración*:** Botón **Detectar** para obtener tu Chat ID automáticamente tras enviar `/start` a tu bot, interruptores independientes por tipo de alerta y botones de prueba.
+## Qué cambia en v7.0
+1. **Saldos Blindados (nunca suben ni bajan solos):**
+   - **Fusión segura en 2 vías (PC + iPhone + Telegram + Gmail):** `mergeDatabases()` y el servidor en `Codigo.gs` fusionan movimientos por `id` respetando borrados (`deletedMovIds`) en lugar de sobrescribir la base completa.
+   - **Edición y cuadre exacto de tarjetas:** Editar nombre, tasa o fecha en una tarjeta muestra su **saldo actual real** y nunca vuelve a recalcular mal sobre el historial; cuadrar ajusta la base limpiamente sin crear movimientos fantasma.
+   - **Hero transparente en Inicio:** Muestra arriba tu **Dinero Real en tus Cuentas** (idéntico a la suma de tus bancos) y aparte cuánto está apartado en metas y libre para gastar.
+   - **Limpiador de duplicados en 1 clic** dentro de *Movimientos*.
+2. **Modo Cero Tedio (30 segundos a la semana):**
+   - **Chequeo Rápido de Saldos (`⚡ Actualizar saldos`):** Abre tus bancos 1 vez a la semana, pon cuánto tienes hoy y la app calcula sola el gasto real y actualiza tus gráficas sin capturar ticket por ticket.
+   - **Telegram interactivo sin abrir la app:** Botones de 1 toque (`Confirmar`, `Traspaso`, `Descartar`, `Ya pagué`, `Deshacer`), **notas de voz**, **fotos de tickets** y cuadre rápido (`saldo bbva 4500`).
+   - **Guía de Apple Pay Automático (2 min)** en *Configuración → Apple Pay* para que cada pago con iPhone se registre solo.
